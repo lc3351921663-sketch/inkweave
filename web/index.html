@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c0e10">
+<title>墨织 InkWeave · 长篇小说创作中枢</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">墨</span>
+      <div class="brand-text"><strong>墨织</strong><small>INKWEAVE</small></div>
+    </div>
+
+    <div class="project-switcher">
+      <select id="projectSelect" aria-label="切换作品"></select>
+      <button id="newProjectBtn" class="icon-btn" title="新建作品">＋</button>
+    </div>
+
+    <div class="topbar-spacer"></div>
+
+    <div class="topbar-meta">
+      <span id="demoBadge" class="badge badge-demo hidden">演示模式</span>
+      <span id="saveState" class="save-state">已保存</span>
+    </div>
+    <button id="rightToggle" class="ghost-btn right-toggle" title="打开侧栏">面板</button>
+    <button id="searchBtn" class="ghost-btn" title="本地检索正文、人物、设定、伏笔、素材">检索</button>
+    <button id="importBtn" class="ghost-btn" title="导入旧稿">导入</button>
+    <button id="settingsBtn" class="ghost-btn" title="模型与上下文设置">设置</button>
+    <button id="exportBtn" class="ghost-btn" title="导出全稿">导出</button>
+  </header>
+
+  <main class="workspace">
+    <aside class="left">
+      <div class="panel-head">
+        <span>目录</span>
+        <button id="addChapterBtn" class="mini-btn">＋ 新章</button>
+      </div>
+      <div class="search-wrap">
+        <input id="searchInput" class="search-input" placeholder="搜索章节与正文…">
+      </div>
+      <div id="chapterList" class="chapter-list"></div>
+      <div id="leftStats" class="left-stats"></div>
+    </aside>
+
+    <section class="center">
+      <div class="editor-toolbar">
+        <input id="chapterTitle" class="chapter-title" placeholder="章节标题">
+        <select id="chapterStatus" class="status-select">
+          <option value="draft">草稿</option>
+          <option value="revise">修改中</option>
+          <option value="done">已完成</option>
+        </select>
+        <button id="contractBtn" class="ghost-btn small" title="本章合同与门禁检查">合同</button>
+        <button id="commitBtn" class="ghost-btn small" title="章节提交、事实账本与双时间线">提交</button>
+        <button id="versionsBtn" class="ghost-btn small" title="章节版本历史">历史</button>
+        <span id="wordCount" class="wordcount">0 字</span>
+      </div>
+
+      <details class="outline-box" id="outlineBox">
+        <summary>章纲与摘要<span id="outlineHint" class="outline-hint"></span></summary>
+        <div class="outline-fields">
+          <label for="chapterOutline">本章章纲</label>
+          <textarea id="chapterOutline" rows="3" placeholder="这一章要发生什么：目标、冲突、转折、章末钩子。写清楚，AI 才能按纲成章。"></textarea>
+          <label for="chapterSummary">本章摘要 <em>供后续章节的上下文使用，可手改</em></label>
+          <textarea id="chapterSummary" rows="2" placeholder="一句话概括：关键事件、人物状态变化、埋设或回收的伏笔。"></textarea>
+        </div>
+      </details>
+
+      <div class="editor-wrap">
+        <textarea id="editor" class="editor" spellcheck="false"
+          placeholder="从第一句开始。写不下去时，按 Ctrl + Enter 让墨织接住你。"></textarea>
+      </div>
+
+      <div class="editor-footer">
+        <span id="autosaveInfo">自动保存已开启</span>
+        <span id="cursorPos"></span>
+      </div>
+    </section>
+
+    <aside class="right">
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="ai">AI</button>
+        <button class="tab" data-tab="quality">质检</button>
+        <button class="tab" data-tab="audit">审稿</button>
+        <button class="tab" data-tab="continuity">连续性</button>
+        <button class="tab" data-tab="characters">人物</button>
+        <button class="tab" data-tab="lore">世界</button>
+        <button class="tab" data-tab="materials">素材</button>
+        <button class="tab" data-tab="foreshadows">伏笔</button>
+        <button class="tab" data-tab="outline">大纲</button>
+        <button class="tab" data-tab="project">作品</button>
+        <button class="tab" data-tab="deconstruct">拆书/调研</button>
+      </nav>
+
+      <div class="tab-body">
+        <!-- AI -->
+        <div class="panel active" id="panel-ai">
+          <div class="ai-modes" id="aiModes"></div>
+
+          <div class="template-row">
+            <div class="field-row">
+              <div class="field-col">
+                <label class="field-label">提示词模板</label>
+                <select id="aiTemplate" class="field-input"></select>
+              </div>
+              <button id="promptWorkshopBtn" class="ghost-btn small">工坊</button>
+              <button id="skillWorkshopBtn" class="ghost-btn small">Skill</button>
+            </div>
+            <div id="aiTemplateInfo" class="panel-note">模板会替换本次任务指令；补充要求仍会追加。</div>
+          </div>
+
+          <label class="field-label">补充要求（可选）</label>
+          <textarea id="aiInstruction" class="field-input" rows="2"
+            placeholder="例如：节奏再快些，让苏晚灯先开口，不要解释规则"></textarea>
+
+          <div class="field-row">
+            <div class="field-col">
+              <label class="field-label">目标字数</label>
+              <input id="aiTarget" class="field-input" type="number" min="200" step="100" value="1200">
+            </div>
+            <button id="aiPreviewBtn" class="ghost-btn small">查看上下文</button>
+          </div>
+
+          <div class="ai-run-row">
+            <button id="aiRun" class="primary-btn">生成 <kbd>Ctrl ↵</kbd></button>
+            <button id="aiMulti" class="ghost-btn" title="一次生成 3 稿并打分排序">三稿</button>
+            <button id="aiStop" class="danger-btn hidden">停止</button>
+          </div>
+
+          <div class="ai-output-head">
+            <div class="ai-head-left">
+              <span id="aiStatus">就绪</span>
+              <span id="candidateNav" class="candidate-nav hidden">
+                <button data-cand="-1" title="上一稿">‹</button>
+                <span id="candidatePos">1/1</span>
+                <button data-cand="1" title="下一稿">›</button>
+              </span>
+            </div>
+            <span id="aiMeta" class="ai-meta"></span>
+          </div>
+          <div id="aiOutput" class="ai-output" tabindex="0"></div>
+          <div id="aiOutputActions" class="ai-output-actions hidden">
+            <button class="primary-btn small" data-act="insert">插入光标处</button>
+            <button class="ghost-btn small" data-act="append">追加章末</button>
+            <button class="ghost-btn small" data-act="save-summary">存为摘要</button>
+            <button class="ghost-btn small hidden" data-act="save-volume">存为卷摘要</button>
+            <button class="ghost-btn small" data-act="copy">复制</button>
+            <button class="ghost-btn small" data-act="clear">清空</button>
+          </div>
+          <div id="multiRank" class="rank-panel hidden"></div>
+
+          <details id="contextPreview" class="ctx-details">
+            <summary>上下文装配预览</summary>
+            <pre id="contextText" class="ctx-text">点击「查看上下文」查看本次将送入模型的全部内容。</pre>
+          </details>
+        </div>
+
+        <!-- 质检 -->
+        <div class="panel" id="panel-quality">
+          <div class="quality-head">
+            <div>
+              <strong>去 AI 味</strong>
+              <span class="panel-note">本地扫描，不调用模型</span>
+            </div>
+            <button id="deslopScanBtn" class="mini-btn">扫描</button>
+          </div>
+          <div id="deslopScore" class="quality-score quality-empty">还没有扫描。先写一段，再点「扫描」。</div>
+          <div id="deslopMetrics" class="quality-metrics"></div>
+          <div id="deslopHits" class="quality-hits"></div>
+          <div class="panel-toolbar quality-suggest-bar">
+            <span class="panel-note" id="deslopSuggestInfo">扫描后可生成段落级改写建议</span>
+            <button id="deslopSuggestBtn" class="mini-btn">生成改写建议</button>
+          </div>
+          <div id="deslopSuggestions" class="deslop-suggestions"></div>
+          <button id="deslopApplyBtn" class="primary-btn small hidden">采纳选中</button>
+        </div>
+
+        <!-- 审稿 -->
+        <div class="panel" id="panel-audit">
+          <div class="panel-toolbar">
+            <span class="panel-note" id="auditInfo">本地启发式体检；AI 审稿可选</span>
+            <div class="audit-actions">
+              <button id="auditLocalBtn" class="mini-btn">本地体检</button>
+              <button id="auditModelBtn" class="mini-btn">AI 审稿</button>
+            </div>
+          </div>
+          <div class="audit-toolbar">
+            <button id="auditOpeningBtn" class="ghost-btn small">黄金三章体检</button>
+            <select id="reviseRounds" class="status-select" title="自动修订最多轮数">
+              <option value="1">修订 1 轮</option>
+              <option value="2" selected>修订 2 轮</option>
+              <option value="3">修订 3 轮</option>
+            </select>
+            <button id="reviseBtn" class="primary-btn small">自动修订</button>
+          </div>
+          <div id="auditResult" class="audit-result"></div>
+          <div id="revisionResult" class="revision-result"></div>
+        </div>
+
+        <!-- 连续性 -->
+        <div class="panel" id="panel-continuity">
+          <div class="panel-toolbar">
+            <span class="panel-note" id="ledgerInfo">章节提交后，事实会进入后续上下文</span>
+            <button id="ledgerOpenBtn" class="mini-btn">提交 / 编辑</button>
+          </div>
+          <div id="ledgerCurrent" class="ledger-current"></div>
+          <div id="ledgerTimeline" class="ledger-timeline"></div>
+        </div>
+
+        <!-- 人物 -->
+        <div class="panel" id="panel-characters">
+          <div class="panel-toolbar">
+            <span class="panel-note">人物卡会按主角优先注入上下文</span>
+            <button class="mini-btn" data-add="characters">＋ 人物</button>
+          </div>
+          <div id="characterList" class="card-list"></div>
+        </div>
+
+        <!-- 世界 -->
+        <div class="panel" id="panel-lore">
+          <div class="panel-toolbar">
+            <span class="panel-note">关键词命中的词条会被注入</span>
+            <button class="mini-btn" data-add="lore">＋ 词条</button>
+          </div>
+          <div id="loreFilters" class="chips"></div>
+          <div id="loreList" class="card-list"></div>
+        </div>
+
+        <!-- 素材 -->
+        <div class="panel" id="panel-materials">
+          <div class="mat-toolbar">
+            <input id="matSearch" class="search-input" placeholder="搜索成语、诗词、描写、技巧…">
+            <button class="mini-btn" data-add="materials">＋ 素材</button>
+          </div>
+          <div class="mat-actions">
+            <button id="matImportBtn" class="mini-btn">导入 JSON</button>
+            <span class="panel-note" id="matCount"></span>
+          </div>
+          <div id="matChips" class="chips"></div>
+          <div id="matList" class="card-list"></div>
+          <div class="mat-source">内置数据：chinese-xinhua（MIT）· 古诗词公有领域 · 描写与技巧为原创</div>
+          <input type="file" id="matFile" accept=".json,application/json" class="hidden">
+        </div>
+
+        <!-- 伏笔 -->
+        <div class="panel" id="panel-foreshadows">
+          <div class="panel-toolbar">
+            <span class="panel-note" id="foreshadowSummary"></span>
+            <button class="mini-btn" data-add="foreshadows">＋ 伏笔</button>
+          </div>
+          <div id="foreshadowList" class="card-list"></div>
+        </div>
+
+        <!-- 大纲 -->
+        <div class="panel" id="panel-outline">
+          <div class="panel-toolbar">
+            <span class="panel-note">卷 → 弧 → 节拍，只展开眼前两卷</span>
+            <button class="mini-btn" data-add="outline">＋ 节点</button>
+          </div>
+          <div id="outlineList" class="outline-list"></div>
+        </div>
+
+        <!-- 作品 -->
+        <div class="panel" id="panel-project">
+          <div class="project-form">
+            <label class="field-label">书名</label>
+            <input id="pjTitle" class="field-input">
+            <label class="field-label">类型</label>
+            <input id="pjGenre" class="field-input" placeholder="如：东方玄幻 · 悬疑">
+            <label class="field-label">一句话故事</label>
+            <textarea id="pjLogline" class="field-input" rows="2"></textarea>
+            <label class="field-label">风格守则 <span class="hint">会写进系统提示</span></label>
+            <textarea id="pjStyle" class="field-input" rows="5"
+              placeholder="视角、句长、禁忌、每章节奏……"></textarea>
+            <label class="field-label">声音样本 <span class="hint">粘贴 2–5 段自己的文字，只学节奏与用词，不学内容</span></label>
+            <textarea id="pjStyleSamples" class="field-input" rows="5"
+              placeholder="从你写过的最像目标风格的文字中，贴 2–5 段。样本越长越准，但不要贴整个文件。"></textarea>
+            <div class="style-actions">
+              <label class="checkbox-row"><input id="styleUseModel" type="checkbox"> 用模型提炼风格规则</label>
+              <button id="styleAnalyzeBtn" class="ghost-btn small">分析样本</button>
+            </div>
+            <div id="styleReport" class="style-report"></div>
+            <button id="pjSave" class="primary-btn">保存作品信息</button>
+          </div>
+          <div class="stats-grid" id="statsGrid"></div>
+          <div id="writingStats"></div>
+          <div class="export-row">
+            <button class="ghost-btn" data-export="md">导出 Markdown</button>
+            <button class="ghost-btn" data-export="txt">导出 TXT</button>
+            <button class="ghost-btn" data-export="epub">导出 EPUB</button>
+            <button class="ghost-btn" data-export="docx">导出 DOCX</button>
+            <button class="danger-btn" id="deleteProjectBtn">删除作品</button>
+          </div>
+        </div>
+
+        <!-- 拆书 / 调研 -->
+        <div class="panel" id="panel-deconstruct">
+          <div class="panel-toolbar">
+            <span class="panel-note" id="deconstructInfo">分析当前作品的节奏、钩子与结构</span>
+            <button id="deconstructBtn" class="mini-btn">拆当前作品</button>
+          </div>
+          <label class="checkbox-row"><input id="deconstructUseModel" type="checkbox"> 用模型深拆</label>
+          <div id="deconstructResult" class="deconstruct-result"></div>
+
+          <div class="panel-toolbar market-head">
+            <span class="panel-note" id="marketInfo">榜单摘录 / 市场调研</span>
+            <button id="marketBtn" class="mini-btn">保存并分析</button>
+          </div>
+          <label class="field-label">平台</label>
+          <input id="marketPlatform" class="field-input" placeholder="如：番茄 / 起点 / 晋江 / 七猫">
+          <label class="field-label">题材 / 方向</label>
+          <input id="marketGenre" class="field-input" placeholder="如：都市脑洞 / 古言穿书">
+          <label class="field-label">调研笔记</label>
+          <textarea id="marketNotes" class="field-input" rows="3" placeholder="读者评论、榜单观察、自己的判断…"></textarea>
+          <label class="field-label">榜单摘录 <span class="hint">每行：书名｜平台｜标签1,标签2｜钩子/卖点</span></label>
+          <textarea id="marketEntries" class="field-input" rows="5" placeholder="我在末世种田｜番茄｜末世,种田,爽文｜囤物资后反杀"></textarea>
+          <label class="checkbox-row"><input id="marketUseModel" type="checkbox"> 用模型做市场归纳</label>
+          <div id="marketResult" class="market-result"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
