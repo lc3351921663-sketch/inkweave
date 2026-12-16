@@ -30,7 +30,7 @@
 
 ### 下载安装包（推荐）
 
-从 [GitHub Releases](https://github.com/lc3351921663-sketch/inkweave/releases/latest) 下载最新版 `墨织 InkWeave Setup 1.18.0.exe`：
+从 [GitHub Releases](https://github.com/lc3351921663-sketch/inkweave/releases/latest) 下载最新版 `InkWeave-Setup-1.18.0.exe`：
 
 - **单文件安装器**，按当前用户安装到 `%LOCALAPPDATA%\Programs\InkWeave`，不需要管理员权限，也不需要安装 Python；
 - 自带程序图标与卸载项；桌面 / 开始菜单快捷方式在**首次启动应用时**创建；
