@@ -1,0 +1,60 @@
+/* 墨织 InkWeave · 语言切换按钮 */
+.lang-btn { position: relative; }
+.lang-btn .nb-label {
+  min-width: 22px;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: .04em;
+  font-size: 11px;
+}
+.lang-btn[aria-pressed="true"] {
+  color: var(--gold, #f2d79b);
+  border-color: color-mix(in srgb, var(--gold, #f2d79b) 46%, transparent);
+  background: color-mix(in srgb, var(--gold, #f2d79b) 12%, transparent);
+}
+html[data-lang="en"] .lang-btn .nb-label { font-size: 12px; }
+
+/* 英文界面下按钮普遍变长，放宽一点，避免折行 */
+html[data-lang="en"] .nav-btn .nb-label { letter-spacing: 0; }
+html[data-lang="en"] .topbar .nav-btn { padding-inline: 9px; }
+html[data-lang="en"] .ghost-btn.small { letter-spacing: 0; }
+
+@media (max-width: 560px) {
+  html[data-lang="en"] .nav-btn .nb-label { font-size: 11px; }
+  html[data-lang="en"] .topbar .nav-btn { padding-inline: 7px; }
+}
+
+/* CSS 伪元素里的空态文案，DOM 换不掉，按语言覆盖 */
+html[data-lang="en"] .ai-output:empty::before {
+  content: "Generated text will appear here.\A\ANo API key yet — InkWeave runs the built-in demo engine so you can walk through the whole flow.";
+}
+
+/* 英文文案更长：标签不折行、右栏页签横向可滚 */
+html[data-lang="en"] .tab { white-space: nowrap; padding-inline: 7px; gap: 5px; flex-direction: row; }
+html[data-lang="en"] .right .tabs { flex-wrap: wrap; row-gap: 4px; }\nhtml[data-lang="en"] .tab .ico { width: 13px; height: 13px; }
+html[data-lang="en"] .rd-seg, html[data-lang="en"] .rd-theme { white-space: nowrap; }
+html[data-lang="en"] .ghost-btn.small { white-space: nowrap; }
+html[data-lang="en"] .mv-tools .tool-btn, html[data-lang="en"] .tools-list .tool-btn { white-space: nowrap; }
+
+/* 手机窄屏：品牌字收窄，避免被项目选择器挤掉 */
+@media (max-width: 560px) {
+  html[data-lang="en"] .brand-text { max-width: 68px; overflow: hidden; }
+  html[data-lang="en"] .brand-text strong { font-size: 12px; white-space: nowrap; }
+  html[data-lang="en"] .brand-text small { display: none; }
+}
+/* 设置弹窗里的语言开关 */
+.iw-lang-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; margin-bottom: 12px;
+  border: 1px solid var(--line-soft, rgba(255,255,255,.08));
+  border-radius: 10px; background: rgba(255,255,255,.02);
+}
+.iw-lang-row .iw-lang-label {
+  flex: 1; font-size: 12.5px; color: var(--muted, #8b949e); letter-spacing: .02em;
+}
+.iw-lang-row .ghost-btn.small { min-width: 74px; justify-content: center; }
+.iw-lang-row .ghost-btn.small.active {
+  color: var(--gold, #f2d79b);
+  border-color: color-mix(in srgb, var(--gold, #f2d79b) 48%, transparent);
+  background: color-mix(in srgb, var(--gold, #f2d79b) 12%, transparent);
+}

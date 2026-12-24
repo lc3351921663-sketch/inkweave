@@ -1,0 +1,234 @@
+/* 墨织 InkWeave · v1.26.2 触屏层
+   目标：手机/平板（无鼠标）可用——抽屉式目录、常显操作按钮、44px 热区、
+   阅读器滑动/点区翻页、长按选词调字号、软键盘不遮挡输入、下拉不回弹丢稿。桌面端零影响。 */
+
+:root { --kb: 0px; }
+
+/* ---------- 1. 基础触屏行为 ---------- */
+html, body {
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+button, a, .tab, .chapter-item, .lib-card, .nav-btn, .icon-btn,
+.ci-actions button, .rd-sel button, .mini-btn, .ghost-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 正文与阅读区允许纵向滑动，但滚到边界不带动整页 */
+.editor, #readerScroll, .reader-scroll, .rd-drawer, .left, .right {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+/* 抽屉/弹层本身可以自由滚动 */
+.left, .rd-drawer, .modal { overscroll-behavior: contain; }
+
+/* ---------- 2. 目录抽屉按钮：桌面隐藏 ---------- */
+.left-toggle { display: none !important; }
+
+/* ---------- 3. 遮罩 ---------- */
+#leftScrim {
+  position: fixed; inset: 0; z-index: 55;
+  background: rgba(4, 6, 8, .62);
+  opacity: 0; pointer-events: none;
+  transition: opacity .22s ease;
+}
+body.left-open #leftScrim { opacity: 1; pointer-events: auto; }
+
+/* ---------- 4. 触屏指针（真实手指）----------
+   仅在 coarse 指针下生效：常显 hover 才出现的按钮，放大热区。 */
+@media (hover: none), (pointer: coarse) {
+  /* 章节行：右侧操作按钮常显，行内留出空间避免压字 */
+  .chapter-item { padding-right: 140px !important; }
+  .ci-actions {
+    display: flex !important;
+    opacity: .96 !important;
+    visibility: visible !important;
+    position: absolute; right: 8px; top: 50%;
+    transform: translateY(-50%) !important;
+    gap: 5px;
+  }
+  .ci-actions button {
+    width: 40px; height: 40px; border-radius: 10px;
+    font-size: 14px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  /* 素材卡片操作同样常显 */
+  .lib-actions {
+    display: flex !important;
+    opacity: .96 !important;
+    visibility: visible !important;
+    position: static !important;
+    transform: none !important;
+  }
+  /* 取消所有 hover 位移，避免点完跳动 */
+  .chapter-item:hover, .lib-card:hover, .nav-btn:hover, .tab:hover,
+  .icon-btn:hover, .mini-btn:hover, .ghost-btn:hover {
+    transform: none !important;
+  }
+
+  /* 热区统一放大到 40px 起 */
+  .icon-btn { width: 40px !important; height: 40px !important; }
+  .nav-btn { min-height: 40px; min-width: 40px; }
+  .nav-btn.icon-only { width: 40px !important; min-width: 40px; }
+  .tab { min-height: 46px; }
+  .mini-btn { min-height: 40px; padding-left: 12px; padding-right: 12px; }
+  .ghost-btn.small { min-height: 40px; }
+  .rd-sel button { min-height: 40px; font-size: 12px; padding: 0 10px; }
+  #addChapterBtn { min-height: 40px; }
+  #contractBtn, #commitBtn, #versionsBtn, #citeBtn { min-height: 40px; }
+  #typewriterBtn { min-width: 40px; }
+  .lib-actions button { min-width: 40px; min-height: 40px; }
+
+  /* 素材栏的悬浮说明改成点按显示 */
+  .ws-col:active .ws-tip { opacity: 1; }
+
+  /* ---------- 长按选词 ---------- */
+  /* 长按不要弹系统「复制/分享」菜单，它会把自家浮条盖住 */
+  #readerBody, #readerBody * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  /* 自绘选区底色，和胡桃木主题的字色不打架 */
+  #readerBody ::selection { background: rgba(216, 173, 82, .38); color: inherit; }
+  #readerBody ::-moz-selection { background: rgba(216, 173, 82, .38); color: inherit; }
+  /* 浮条上的字号键：给足 44px，避免和 A−/A+ 一起被误触 */
+  .rd-sel button[data-sel="fontMinus"],
+  .rd-sel button[data-sel="fontPlus"] {
+    min-width: 44px;
+    font-weight: 700;
+    letter-spacing: .5px;
+  }
+
+  /* 阅读器排版抽屉：分段按钮原本 31px 高，指尖点不准 */
+  .rd-drawer .rd-seg button,
+  .rd-drawer .rd-theme button { min-height: 40px; }
+  #readerTheme { min-width: 40px; width: auto; }
+}
+
+/* ---------- 5. 阅读器滑动反馈 ---------- */
+@media (hover: none) {
+  #readerScroll { touch-action: pan-y; }
+  .reader-page.rd-turn { animation: rdTurn .22s ease both; }
+  @keyframes rdTurn {
+    from { opacity: .35; transform: translateX(var(--rd-dx, 0)); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+}
+
+/* ---------- 6. 软键盘：底部条让位 ---------- */
+body.kb-open .tts-bar { display: none !important; }
+body.kb-open #dictHud,
+body.kb-open .zen-bar { bottom: calc(12px + var(--kb)) !important; }
+body.kb-open .editor-toolbar { position: sticky; top: 0; }
+
+/* ---------- 7. 平板/手机：抽屉式目录 ---------- */
+@media (max-width: 900px) {
+  /* 顶栏：单行横向滚动，不再折行挤压正文 */
+  .topbar, header.topbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-height: 54px;
+    padding: 6px 9px !important;
+    gap: 6px;
+    scrollbar-width: none;
+  }
+  .topbar::-webkit-scrollbar, header.topbar::-webkit-scrollbar { display: none; }
+  .topbar > * { flex: 0 0 auto; }
+  .nb-label { display: none; }
+
+  .left-toggle { display: inline-flex !important; }
+
+  /* 目录栏变抽屉 */
+  .left {
+    position: fixed !important;
+    left: 0; top: 0; bottom: 0;
+    z-index: 60;
+    width: min(86vw, 322px) !important;
+    max-width: 322px;
+    transform: translateX(-102%);
+    transition: transform .24s cubic-bezier(.22, .8, .3, 1);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .55);
+    padding-top: 10px;
+  }
+  body.left-open .left { transform: translateX(0); }
+
+  /* 正文占满：工作区改纵向流，中间栏吃掉全部剩余高度 */
+  .workspace, main.workspace {
+    display: flex !important;
+    flex-direction: column;
+    grid-template-columns: none !important;
+  }
+  .center {
+    width: 100% !important;
+    flex: 1 1 auto !important;
+    min-height: 0;
+  }
+  .editor {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0;
+  }
+
+  /* 编辑工具条单行 */
+  .editor-toolbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .editor-toolbar::-webkit-scrollbar { display: none; }
+  #chapterTitle {
+    flex: 1 1 auto;
+    min-width: 108px;
+    font-size: 16px;
+  }
+
+  /* 抽屉与弹层不超出屏幕 */
+  .rd-drawer { width: min(86vw, 340px) !important; }
+  .modal { width: min(100% - 20px, 620px) !important; max-height: 88vh; }
+  .right { position: fixed !important; top: 0; right: 0; bottom: 0; z-index: 60; }
+}
+
+@media (max-width: 620px) {
+  .editor-toolbar { padding-left: 8px !important; padding-right: 8px !important; }
+  .tts-bar { max-width: 96vw; }
+  .rd-sel { max-width: 96vw; flex-wrap: wrap; }
+  .modal { width: calc(100vw - 16px) !important; }
+  .splash-tip { font-size: 12px; }
+}
+
+/* 横屏小高度：压缩留白 */
+@media (max-height: 520px) and (max-width: 900px) {
+  .topbar, header.topbar { min-height: 46px; padding: 4px 8px !important; }
+  .left { padding-top: 4px; }
+}
+/* ---------- 8. 窄屏工具条：单行横滑，文字不折行 ---------- */
+@media (max-width: 900px) {
+  .editor-toolbar > *:not(#chapterTitle) { flex: 0 0 auto; white-space: nowrap; }
+  .editor-toolbar .mini-btn,
+  .editor-toolbar .ghost-btn,
+  .editor-toolbar select { white-space: nowrap; }
+  #voiceReadBtn, #voiceDictBtn { flex: 0 0 auto; white-space: nowrap; }
+
+  .reader-tools {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .reader-tools::-webkit-scrollbar { display: none; }
+  .reader-tools > * { flex: 0 0 auto; }
+  .reader-tools .mini-btn,
+  .reader-tools .rd-btn,
+  .reader-tools .icon-btn { white-space: nowrap; }
+}
+/* ---------- 9. 小屏正文留白收紧，一行多给几个字 ---------- */
+@media (max-width: 620px) {
+  .editor { padding: 24px 20px 110px !important; }
+}
