@@ -62,7 +62,7 @@ DATA_DIR = _data_dir()
 DB_PATH = os.path.join(DATA_DIR, "db.json")
 BOOK_DIR = os.path.join(DATA_DIR, "books")
 
-APP_VERSION = "1.27.0"
+APP_VERSION = "1.28.0"
 COLLECTIONS = ("chapters", "characters", "lore", "outline", "foreshadows", "versions", "volumes", "materials", "prompts", "skills", "timeline", "citations", "inbox")
 VERSION_LIMIT = 20
 BRANCH_LIMIT = 30
@@ -290,6 +290,8 @@ def load_library():
 
 
 BOOK_CACHE = {}
+# 书籍阅读时单章字数上限：超过就按段落边界再切开，避免一次渲染几十万字卡住页面。
+BOOK_CHAPTER_MAX_CHARS = 60000
 
 
 def safe_book_id(book_id):
@@ -341,6 +343,40 @@ def read_book_text(book_id):
     return BOOK_CACHE[book_id]
 
 
+def split_oversize_reading_chapters(pairs, max_chars=BOOK_CHAPTER_MAX_CHARS):
+    """只用于书籍阅读/搜索：把识别不出来章节、或本身就超长的章按段落边界再切开。
+
+    不改变磁盘上的书籍原文，也不影响「导入旧稿到项目」的章节结构；
+    目的是避免单章几十万字让阅读器一次渲染卡死，同时让搜索能定位到更细的片段。
+    """
+    out = []
+    for title, body in pairs:
+        if len(body) <= max_chars:
+            out.append((title, body))
+            continue
+        # 优先在空行处断开，退而求其次在单换行处断开，最后硬切。
+        parts = []
+        remaining = body
+        while len(remaining) > max_chars:
+            window = remaining[:max_chars]
+            cut = window.rfind("\n\n")
+            if cut < max_chars * 0.5:
+                cut = window.rfind("\n")
+            if cut < max_chars * 0.5:
+                cut = max_chars
+            parts.append(remaining[:cut].strip())
+            remaining = remaining[cut:].strip()
+        if remaining:
+            parts.append(remaining)
+        total = len(parts)
+        for i, part in enumerate(parts):
+            if not part:
+                continue
+            name = title if total == 1 else "%s（%d/%d）" % (title, i + 1, total)
+            out.append((name[:80], part))
+    return out
+
+
 def book_chapters(book_id):
     """按章节标题切分并记录每章在全文中的起点，供搜索定位。"""
     cached = read_book_text(book_id)
@@ -349,7 +385,7 @@ def book_chapters(book_id):
     text = cached["text"]
     chapters = []
     cursor = 0
-    for title, body in split_manuscript(text):
+    for title, body in split_oversize_reading_chapters(split_manuscript(text)):
         start = text.find(body, cursor)
         if start < 0:
             start = text.find(body)
@@ -362,6 +398,7 @@ def book_chapters(book_id):
             "start": start,
             "chars": len(body),
             "words": count_words(body),
+            "low": None,  # 搜索时惰性缓存的小写副本，避免每次检索都重新 lower 整本书
         })
         cursor = start + len(body)
     cached["chapters"] = chapters
@@ -379,7 +416,9 @@ def search_in_book(book_id, keyword, limit=120):
     low = needle.lower()
     for chapter in book_chapters(book_id):
         body = chapter["body"]
-        haystack = body.lower()
+        if chapter.get("low") is None:
+            chapter["low"] = body.lower()
+        haystack = chapter["low"]
         pos = 0
         per_chapter = 0
         while True:
@@ -478,6 +517,25 @@ def empty_db():
     }
 
 
+def recover_db_from_backups():
+    """db.json 损坏时，从目录里的历史备份找回最近可用的一份，而不是直接变成空库。"""
+    try:
+        candidates = [os.path.join(DATA_DIR, name) for name in os.listdir(DATA_DIR)
+                      if name.startswith("db.bak") and name.endswith(".json")]
+    except OSError:
+        return None
+    for path in sorted(candidates, key=lambda p: os.path.getmtime(p), reverse=True):
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if isinstance(data, dict) and isinstance(data.get("projects"), list):
+                print("[warn] 已从备份恢复数据库：%s" % os.path.basename(path))
+                return data
+        except Exception:
+            continue
+    return None
+
+
 def load_db():
     global DB
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -492,7 +550,7 @@ def load_db():
             except OSError:
                 pass
             print("[warn] 数据库读取失败（%s），已备份到 %s" % (exc, backup))
-            DB = empty_db()
+            DB = recover_db_from_backups() or empty_db()
     else:
         DB = empty_db()
     for key, value in DEFAULT_CONFIG.items():
@@ -1114,10 +1172,17 @@ def count_words(text):
     return len(re.sub(r"\s", "", text or ""))
 
 
+# 章节标题识别：覆盖网文常见写法。参考开源阅读器（legado 目录规则、txt-novel-reading）
+# 的章名形式，除「第 N 章」外，还识别【000】编号标题、序章/楔子/番外/尾声、卷 N 等。
 CHAPTER_HEADING_RE = re.compile(
-    r"^\s*(第[零〇一二三四五六七八九十百千万两\d]+[章节回卷部篇][^\n]{0,40}"
+    r"^\s*("
+    r"第[零〇一二三四五六七八九十百千万两\d]+[章节回卷部篇集话幕折][^\n]{0,40}"
+    r"|[【\[]\s*(第\s*[零〇一二三四五六七八九十百千万两\d]+\s*[章节回卷部篇集话]|[零〇一二三四五六七八九十百千万两\d]{1,5})\s*[】\]][^\n]{0,40}"
+    r"|(序章|序言|序曲|楔子|引子|引言|终章|终卷|后记|尾声|番外|间幕|幕间)([：:、.\s（(【\[][^\n]{0,38})?"
+    r"|卷\s*[零〇一二三四五六七八九十百千万两\d]+([：:、.\s][^\n]{0,38})?"
     r"|Chapter\s+\d+[^\n]{0,40}"
-    r"|#{1,3}\s+[^\n]{1,60})\s*$",
+    r"|#{1,3}\s+[^\n]{1,60}"
+    r")\s*$",
     re.IGNORECASE,
 )
 
@@ -3929,6 +3994,16 @@ def sapi_available():
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
+MAX_BODY_BYTES = 96 * 1024 * 1024  # 书籍导入允许 2000 万字（UTF-8 约 60MB），留足余量
+
+
+class RequestTooLarge(Exception):
+    """请求体超过上限，单独给出 413 而不是笼统的服务器错误。"""
+
+
+STATIC_CACHE = {}  # 静态资源按 mtime+size 缓存，避免每次请求都重新读盘
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "InkWeave/0.1"
     protocol_version = "HTTP/1.1"
@@ -4021,6 +4096,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY_BYTES:
+            raise RequestTooLarge("内容超过 %dMB 上限" % (MAX_BODY_BYTES // 1048576))
         if not length:
             return {}
         raw = self.rfile.read(length)
@@ -4173,6 +4250,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error_json(str(exc), 400)
         try:
             body = self.read_body()
+        except RequestTooLarge as exc:
+            return self.send_error_json(str(exc), 413)
         except (BrokenPipeError, ConnectionResetError):
             return
         # 让本轮请求里的模型调用都记到对应作品账上
@@ -4298,6 +4377,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.book_progress_save(m.group(1), body)
             if path == "/api/books/import":
                 return self.book_import(body)
+            if path == "/api/books/append":
+                return self.book_append(body)
+            m = re.match(r"^/api/books/([\w-]+)/reparse$", path)
+            if m:
+                return self.book_reparse(m.group(1), body)
             if path == "/api/import/extract":
                 return self.import_extract(body)
             if path == "/api/import/preview":
@@ -4334,6 +4418,8 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         try:
             body = self.read_body()
+        except RequestTooLarge as exc:
+            return self.send_error_json(str(exc), 413)
         except (BrokenPipeError, ConnectionResetError):
             return
         try:
@@ -6056,6 +6142,20 @@ class Handler(BaseHTTPRequestHandler):
                         "ok": True, "duplicate": True, "book": existing,
                         "message": "这本书已经在素材台里了",
                     })
+            # 分批导入同一本书（例如每次 500 章）时，标题相同但内容不同：
+            # 不再默默生成第二本、第三本，而是交给用户选择「续传到原书」或「另存为新副本」。
+            same_title = [b for b in DB.get("books", []) if (b.get("title") or "") == title]
+            if same_title and not body.get("allowCopy"):
+                return self.send_json({
+                    "ok": False, "needChoice": True, "duplicateTitle": True,
+                    "title": title,
+                    "incoming": {"chapters": len(chapters), "words": words, "chars": len(text)},
+                    "existing": [{"id": b.get("id"), "title": b.get("title"),
+                                  "chapters": b.get("chapters"), "words": b.get("words"),
+                                  "chars": b.get("chars"), "createdAt": b.get("createdAt")}
+                                 for b in same_title],
+                    "message": "素材台里已有《%s》，可以续传到原书或另存为新副本" % title,
+                })
             os.makedirs(BOOK_DIR, exist_ok=True)
             book_id = new_id("b_")
             path = book_file(book_id)
@@ -6079,6 +6179,104 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({
             "ok": True, "duplicate": False, "book": item,
             "message": "已导入《%s》，识别 %d 章" % (title, len(chapters)),
+        })
+
+    def book_append(self, body):
+        """把新一批正文续传到已有书籍（分批导入同一本书的场景）。
+
+        合并后按「章节标题 + 正文」去重，重叠的章节只保留一份，
+        避免每次导入 500 章就在书架上多出一本同名书。
+        """
+        book_id = str(body.get("bookId") or "")
+        text = body.get("text") or ""
+        if not isinstance(text, str) or not text.strip():
+            return self.send_error_json("没有收到要追加的正文")
+        if len(text) > 20_000_000:
+            return self.send_error_json("单批内容过大（上限 2000 万字）")
+        with DB_LOCK:
+            meta = book_meta(book_id)
+            if not meta:
+                return self.send_error_json("书籍不存在", 404)
+            path = book_file(book_id)
+            old = ""
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as handle:
+                    old = handle.read()
+            if text.strip() and text.strip() in old:
+                return self.send_json({
+                    "ok": True, "appended": False, "added": 0, "skipped": 0,
+                    "book": meta, "message": "这部分内容已经在《%s》里，没有重复导入" % meta.get("title"),
+                })
+            merged = (old.rstrip() + "\n\n" + text.strip()) if old.strip() else text
+            pairs = split_manuscript(merged)
+            seen = set()
+            unique = []
+            skipped = 0
+            for title, content in pairs:
+                key = (title, hashlib.sha1(content.encode("utf-8")).hexdigest())
+                if key in seen:
+                    skipped += 1
+                    continue
+                seen.add(key)
+                unique.append((title, content))
+            if not unique:
+                return self.send_error_json("没有可合并的正文内容")
+            old_count = int(meta.get("chapters") or 0)
+            chunks = []
+            for title, content in unique:
+                # split_manuscript 的兜底标题不是原文里真实存在的标题行，重建时不要写回文件
+                chunks.append(content if title == "导入内容" else title + "\n" + content)
+            rebuilt = "\n\n".join(chunks).strip() + "\n"
+            os.makedirs(BOOK_DIR, exist_ok=True)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(rebuilt)
+            os.replace(tmp, path)
+            meta["chars"] = len(rebuilt)
+            meta["words"] = sum(count_words(content) for _, content in unique)
+            meta["chapters"] = len(unique)
+            meta["updatedAt"] = now_iso()
+            save_db()
+        BOOK_CACHE.pop(book_id, None)
+        added = len(unique) - old_count
+        self.send_json({
+            "ok": True, "appended": True, "added": added, "skipped": skipped,
+            "book": meta,
+            "message": "已并入《%s》：现共 %d 章%s" % (
+                meta.get("title"), len(unique),
+                ("，跳过重复 %d 章" % skipped) if skipped else ""),
+        })
+
+    def book_reparse(self, book_id, body):
+        """重新识别章节：修正老书分章失败，或套用自定义分章正则。"""
+        meta = book_meta(book_id)
+        if not meta:
+            return self.send_error_json("书籍不存在", 404)
+        pattern = str((body or {}).get("pattern") or "").strip()[:300] or None
+        try:
+            text = read_book_text(book_id)["text"]
+        except ValueError as exc:
+            return self.send_error_json(str(exc), 404)
+        try:
+            pairs = split_manuscript(text, pattern=pattern)
+        except ValueError as exc:
+            return self.send_error_json(str(exc))
+        if not pairs:
+            return self.send_error_json("按当前规则没有识别到任何章节，请调整分章正则")
+        with DB_LOCK:
+            meta = book_meta(book_id)
+            if not meta:
+                return self.send_error_json("书籍不存在", 404)
+            meta["chapters"] = len(pairs)
+            meta["words"] = sum(count_words(content) for _, content in pairs)
+            meta["updatedAt"] = now_iso()
+            save_db()
+        cached = BOOK_CACHE.get(book_id)
+        if cached is not None:
+            cached["chapters"] = None
+        self.send_json({
+            "ok": True, "book": meta,
+            "message": "已重新识别《%s》：%d 章" % (meta.get("title"), len(pairs)),
         })
 
     def book_delete(self, book_id):
@@ -6331,12 +6529,30 @@ class Handler(BaseHTTPRequestHandler):
             ".woff2": "font/woff2",
             ".ico": "image/x-icon",
         }.get(ext, "application/octet-stream")
-        with open(full, "rb") as f:
-            body = f.read()
+        try:
+            stat = os.stat(full)
+        except OSError:
+            return self.send_error_json("文件不存在", 404)
+        etag = '"%x-%x"' % (int(stat.st_mtime), stat.st_size)
+        if (self.headers.get("If-None-Match") or "").strip() == etag:
+            # 内容没变就不重传：大体积 JS/CSS 在二次打开、切换页面时直接命中 304
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        cached = STATIC_CACHE.get(full)
+        if not cached or cached["mtime"] != stat.st_mtime or cached["size"] != stat.st_size:
+            with open(full, "rb") as f:
+                body = f.read()
+            cached = {"mtime": stat.st_mtime, "size": stat.st_size, "body": body}
+            STATIC_CACHE[full] = cached
+        body = cached["body"]
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", etag)
         self.end_headers()
         self.wfile.write(body)
 

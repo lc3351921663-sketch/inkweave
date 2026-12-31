@@ -58,6 +58,7 @@ const state = {
   projects: [],  bundle: null,
   projectId: null,
   currentChapterId: null,
+  qrChapterLimit: 200,
   tab: 'ai',
   query: '',
   loreFilter: '全部',
@@ -1888,6 +1889,62 @@ async function loadQrBookChapter(bookId, index) {
   }
 }
 
+async function postBookImport(payload) {
+  return api('/api/books/import', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+async function appendBookPayload(bookId, payload) {
+  return api('/api/books/append', {
+    method: 'POST',
+    body: JSON.stringify({ bookId, text: payload.text }),
+  });
+}
+
+async function reparseBookPayload(bookId, pattern) {
+  return api('/api/books/' + encodeURIComponent(bookId) + '/reparse', {
+    method: 'POST',
+    body: JSON.stringify(pattern ? { pattern } : {}),
+  });
+}
+
+function chooseBookDuplicate(res) {
+  // 同一本书分批导入：让用户选「续传到原书」还是「另存新副本」，而不是直接多出第 N 本同名书
+  const existing = res.existing || [];
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (value) => { if (!settled) { settled = true; resolve(value); } };
+    const rows = existing.map((b) => `
+      <button class="ghost-btn" style="display:flex;justify-content:space-between;gap:12px;width:100%;margin-bottom:8px;text-align:left" data-append="${esc(b.id)}">
+        <span>续传到《${esc(b.title)}》</span>
+        <span style="opacity:.75;white-space:nowrap">${b.chapters || 0} 章 · ${fmt(b.words || 0)} 字</span>
+      </button>`).join('');
+    showModal({
+      title: '书库里已有同名书籍',
+      body: `<div class="form-hint">这次导入识别为《${esc(res.title || '')}》，共 ${res.incoming?.chapters || 0} 章 · ${fmt(res.incoming?.words || 0)} 字。</div>
+        <div class="form-hint">分批导入同一本书（比如每次 500 章）时，选「续传」会把新内容并入原书，重叠章节自动跳过；选「另存新副本」则会单独再加一本。</div>
+        <div style="margin-top:12px">${rows}</div>`,
+      actionsHtml: '<button class="ghost-btn" data-copy>另存为新副本</button>',
+      cancelLabel: '取消导入',
+      onMount(root, close) {
+        $$('[data-append]', root).forEach((btn) => btn.addEventListener('click', () => { done('append:' + btn.dataset.append); close(); }));
+        $('[data-copy]', root)?.addEventListener('click', () => { done('copy'); close(); });
+      },
+      onClose: () => done('cancel'),
+    });
+  });
+}
+
+async function importBookPayload(payload) {
+  let res = await postBookImport(payload);
+  if (res && res.needChoice) {
+    const choice = await chooseBookDuplicate(res);
+    if (choice === 'cancel') return null;
+    if (choice === 'copy') res = await postBookImport({ ...payload, allowCopy: true });
+    else if (choice && choice.startsWith('append:')) res = await appendBookPayload(choice.slice(7), payload);
+  }
+  return res;
+}
+
 async function importBookFile(file) {
   if (!file) return;
   const label = els.bookImportBtn?.textContent;
@@ -1895,14 +1952,12 @@ async function importBookFile(file) {
   try {
     const buffer = await file.arrayBuffer();
     const decoded = decodeTextFile(buffer, 'auto');
-    const res = await api('/api/books/import', {
-      method: 'POST',
-      body: JSON.stringify({
-        filename: file.name,
-        text: decoded.text,
-        encoding: decoded.encoding,
-      }),
+    const res = await importBookPayload({
+      filename: file.name,
+      text: decoded.text,
+      encoding: decoded.encoding,
     });
+    if (!res) return;
     state.qrBooksLoaded = false;
     await loadQrBooks(true);
     state.qrBookId = '';
@@ -2034,14 +2089,19 @@ async function renderQuickRef() {
 async function renderQrBookChapters(bookId) {
   const book = state.qrBooks.find((b) => b.id === bookId) || (await api('/api/books/' + encodeURIComponent(bookId))).book;
   const res = await api(`/api/books/${encodeURIComponent(bookId)}/chapters`);
-  state.qrBookChapters = res.chapters || [];
+  // 等待期间用户已经切走的话，不要把旧书的章节盖到当前列表上
+  if (!state.qrOpen || state.qrBookId !== bookId) return '';
+  const all = res.chapters || [];
+  state.qrBookChapters = all;
+  const limit = state.qrChapterLimit || 200;
+  const shown = all.slice(0, limit);
   const items = [{
     key: 'books-back',
     action: 'books-back',
     title: '← 全部书籍',
     meta: `${state.qrBooks.length} 本参考书`,
     preview: '',
-  }].concat(state.qrBookChapters.map((c) => ({
+  }].concat(shown.map((c) => ({
     key: `bc:${bookId}:${c.index}`,
     action: 'book-chapter',
     bookId,
@@ -2050,11 +2110,21 @@ async function renderQrBookChapters(bookId) {
     meta: `${fmt(c.words)} 字`,
     preview: '',
   })));
+  if (all.length > shown.length) {
+    // 上千章的书不再一次性铺几千个卡片，先看前 200 章，需要时再展开
+    items.push({
+      key: 'books-more',
+      action: 'books-more',
+      title: `展开全部 ${all.length} 章（当前显示前 ${shown.length} 章）`,
+      meta: '章节较多时点这里',
+      preview: '',
+    });
+  }
   state.qrItems = items;
   els.qrList.innerHTML = items.map(qrCardHtml).join('');
-  els.qrCount.innerHTML = `《${esc(book.title)}》 · ${book.chapters} 章 · ${fmt(book.words)} 字`
+  els.qrCount.innerHTML = `《${esc(book.title)}》 · ${all.length} 章 · ${fmt(book.words)} 字`
     + ' <button class="mini-btn" data-qr-book-all>全部书籍</button>';
-  return `《${book.title}》 · ${book.chapters} 章`;
+  return `《${book.title}》 · ${all.length} 章`;
 }
 
 async function openQrCard(key) {
@@ -2062,6 +2132,7 @@ async function openQrCard(key) {
   if (!item) return;
   if (item.action === 'books-back' || item.action === 'book-all') {
     state.qrBookId = '';
+    state.qrChapterLimit = 200;
     state.qrQuery = '';
     if (els.qrSearch) els.qrSearch.value = '';
     state.qrDetail = null;
@@ -2069,8 +2140,14 @@ async function openQrCard(key) {
     await renderQuickRef();
     return;
   }
+  if (item.action === 'books-more') {
+    state.qrChapterLimit = 1000000;
+    await renderQuickRef();
+    return;
+  }
   if (item.action === 'book-open') {
     state.qrBookId = item.bookId;
+    state.qrChapterLimit = 200;
     state.qrQuery = '';
     if (els.qrSearch) els.qrSearch.value = '';
     state.qrDetail = null;

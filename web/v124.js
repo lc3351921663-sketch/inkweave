@@ -769,6 +769,8 @@
               <div class="lib-actions">
                 <button class="mini-btn" data-lib-read="${esc(b.id)}">${p ? '继续读' : '开始读'}</button>
                 <button class="mini-btn" data-lib-restart="${esc(b.id)}">从头</button>
+                <button class="mini-btn" data-lib-append="${esc(b.id)}" title="把下一批章节（例如后 500 章）并入这本书，重复章节自动跳过">续传</button>
+                <button class="mini-btn" data-lib-reparse="${esc(b.id)}" title="章节数不对、只有几章时点这里重新识别，也可以自定义分章正则">分章</button>
                 <button class="mini-btn" data-lib-del="${esc(b.id)}">移除</button>
               </div>
             </div>
@@ -791,6 +793,16 @@
     $$('[data-lib-restart]', body).forEach((btn) => btn.addEventListener('click', () => {
       const book = lib.books.find((b) => b.id === btn.dataset.libRestart);
       if (book) openBook(book, 0, true);
+    }));
+    $$('[data-lib-append]', body).forEach((btn) => btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const book = lib.books.find((b) => b.id === btn.dataset.libAppend);
+      if (book) appendBookFile(book);
+    }));
+    $$('[data-lib-reparse]', body).forEach((btn) => btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const book = lib.books.find((b) => b.id === btn.dataset.libReparse);
+      if (book) reparseBook(book);
     }));
     $$('[data-lib-del]', body).forEach((btn) => btn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
@@ -864,12 +876,19 @@
     return box && !box.classList.contains('hidden');
   }
 
+  let libSeq = 0;
   async function libFulltext(q) {
+    // 连续输入时旧请求可能后返回，用序号丢弃过期结果，避免命中列表来回跳
+    const seq = ++libSeq;
     if (!q) { lib.hits = []; renderLibrary(); return; }
     try {
       const res = await api('/api/books/search?limit=60&q=' + encodeURIComponent(q));
+      if (seq !== libSeq || q !== lib.query.trim()) return;
       lib.hits = res.hits || [];
-    } catch (e) { lib.hits = []; }
+    } catch (e) {
+      if (seq !== libSeq) return;
+      lib.hits = [];
+    }
     renderLibrary();
   }
 
@@ -914,6 +933,60 @@
       });
     }
     input.click();
+  }
+
+  // 分批导入同一本书：在书架卡片上直接「续传」下一批章节
+  function appendBookFile(book) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.txt,text/plain';
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      try {
+        const buffer = await file.arrayBuffer();
+        const decoded = decodeTextFile(buffer, 'auto');
+        toast(`正在并入《${book.title}》…`);
+        const res = await appendBookPayload(book.id, { text: decoded.text });
+        state.qrBooksLoaded = false;
+        await loadLibrary();
+        toast(res.message || '已合并');
+      } catch (e) { toast('续传失败：' + msg(e), true); }
+    });
+    document.body.appendChild(input);
+    input.click();
+  }
+
+  // 章节数不对（比如整本书只识别出几章）时重新分章，可自定义正则
+  function reparseBook(book) {
+    showModal({
+      title: `重新识别章节 ·《${book.title}》`,
+      body: `<div class="form-hint">当前记录为 <b>${book.chapters || 0} 章</b> · ${fmt(book.words || 0)} 字。</div>
+        <div class="form-hint">内置规则已支持「第 N 章 / 第 N 节 /【000】编号 / 序章 / 楔子 / 番外 / 尾声 / Chapter N」。如果这本书的章节标题比较特殊，可以在下面填一条自己的正则，匹配整行标题。</div>
+        <input class="text-input" data-pattern style="width:100%;margin-top:10px" placeholder="自定义分章正则（留空用内置规则），例如：^\\s*【\\d+】.*$" />`,
+      actionsHtml: '<button class="primary-btn" data-reparse>重新识别</button>',
+      cancelLabel: '取消',
+      onMount(root, close) {
+        $('[data-reparse]', root)?.addEventListener('click', async () => {
+          const btn = $('[data-reparse]', root);
+          const pattern = ($('[data-pattern]', root)?.value || '').trim();
+          btn.disabled = true;
+          btn.textContent = '识别中…';
+          try {
+            const res = await reparseBookPayload(book.id, pattern);
+            state.qrBooksLoaded = false;
+            close();
+            await loadLibrary();
+            toast(res.message || '已重新识别');
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = '重新识别';
+            toast('重新识别失败：' + msg(e), true);
+          }
+        });
+      },
+    });
   }
 
   /* ======================================================================

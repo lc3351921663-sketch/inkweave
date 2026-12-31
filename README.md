@@ -27,6 +27,8 @@
 
 **写作与资料**
 - 三栏工作台：目录 / 编辑器 / 右栏（素材、AI、版本），桌面三栏、手机抽屉、平板自适应
+- 书籍分批续传合并：分批导入同一本书（例如每次 500 章）时自动识别同名书，可并入原书并跳过重复章节；书架卡片也有「续传」入口
+- 章节识别增强：支持【000】编号、序章 / 楔子 / 番外 / 尾声 / 卷 N / Chapter N；章节数不对可一键重新识别或自定义分章正则；超长章自动按段落细分，阅读不再一次渲染几十万字
 - 素材台（`Alt+Q`）：与写作页等大的全屏翻转面板，左边写、右边翻，边写边查
 - 书库 + 沉浸阅读器：导入 TXT（自动识别 GBK / GB18030 / UTF-8 / UTF-16）、《龙蛇演义》级大文件分章
 - 素材全文搜索：关键词命中高亮、跳转到书内位置、可把段落一键送进正文
@@ -46,13 +48,13 @@
 
 ### 快速开始
 
-**Windows 安装包（推荐）**：`墨织 InkWeave Setup 1.27.0.exe`
+**Windows 安装包（推荐）**：`墨织 InkWeave Setup 1.28.0.exe`
 
 - 单文件安装器，按当前用户安装到 `%LOCALAPPDATA%\Programs\InkWeave`，不需要管理员权限，也不需要装 Python
 - 自动创建桌面 / 开始菜单快捷方式；卸载在「设置 → 应用」或安装目录的 `uninstall.exe`；数据在 `%APPDATA%\InkWeave`，卸载不删除
 - 未购买商业代码签名证书，SmartScreen 可能提示「未知发布者」→「更多信息 → 仍要运行」
 
-**安卓手机 / 平板**：`墨织 InkWeave 1.27.0 Android.apk`（19.3 MB，arm64-v8a + x86_64，Android 7.0+）
+**安卓手机 / 平板**：`墨织 InkWeave 1.28.0 Android.apk`（19.3 MB，arm64-v8a + x86_64，Android 7.0+）
 
 - 完全离线，只监听 `127.0.0.1`，不申请存储权限
 - 已固定证书签名，可覆盖升级；首次安装需允许「未知来源」
@@ -135,15 +137,21 @@ In one line: **AI fills the gaps, the author keeps the wheel; context stays visi
 - One-tap Chinese / English switch (globe button in the toolbar, plus a language row in Settings). UI copy, dates and units switch; **manuscript text, book titles and chapter names are never translated**
 - Dark theme with a fantasy splash animation; no washed-out low-contrast surfaces
 
+### What's new in 1.28.0
+
+- Merge batched imports of the same book into one entry (duplicate chapters skipped)
+- Stronger chapter detection (【000】, prologue, extras, epilogue, custom regex) and automatic splitting of oversized chapters
+- Faster bookshelf search (cached lowercase text), 304 static caching, request size limits, database recovery from backups
+
 ### Quick start
 
-**Windows installer (recommended)** — `墨织 InkWeave Setup 1.27.0.exe`
+**Windows installer (recommended)** — `墨织 InkWeave Setup 1.28.0.exe`
 
 - Single-file per-user installer into `%LOCALAPPDATA%\Programs\InkWeave`; no admin rights, no Python required
 - Creates desktop / Start-menu shortcuts; uninstall from Settings → Apps or `uninstall.exe`; your data lives in `%APPDATA%\InkWeave` and survives uninstall
 - Not code-signed, so SmartScreen may warn about an unknown publisher → *More info → Run anyway*
 
-**Android phone / tablet** — `墨织 InkWeave 1.27.0 Android.apk` (19.3 MB, arm64-v8a + x86_64, Android 7.0+)
+**Android phone / tablet** — `墨织 InkWeave 1.28.0 Android.apk` (19.3 MB, arm64-v8a + x86_64, Android 7.0+)
 
 - Fully offline, binds `127.0.0.1` only, requests no storage permission
 - Signed with a fixed certificate, so upgrades install over the previous version; allow "unknown sources" the first time

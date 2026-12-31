@@ -490,5 +490,18 @@ window.IW_DICT = {
   "确定": "OK",
   "确认": "Confirm",
   "继续": "Continue",
-  "再试一次": "Try again"
+  "再试一次": "Try again",
+  /* ── v1.28 书籍续传与重新分章 ── */
+  "续传": "Append",
+  "分章": "Re-split",
+  "取消导入": "Cancel import",
+  "另存为新副本": "Import as a separate copy",
+  "书库里已有同名书籍": "A book with this title already exists",
+  "重新识别": "Re-detect",
+  "识别中…": "Detecting…",
+  "取消": "Cancel",
+  "章节较多时点这里": "Click to expand every chapter",
+  "把下一批章节（例如后 500 章）并入这本书，重复章节自动跳过": "Merge the next batch of chapters into this book; duplicate chapters are skipped",
+  "章节数不对、只有几章时点这里重新识别，也可以自定义分章正则": "Re-detect chapters when the count looks wrong; a custom heading regex is supported",
+  "自定义分章正则（留空用内置规则），例如：^\\s*【\\d+】.*$": "Custom heading regex (empty = built-in rules), e.g. ^\\s*【\\d+】.*$"
 };

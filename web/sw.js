@@ -1,6 +1,6 @@
 /* 墨织 InkWeave · Service Worker
    仅缓存本地界面外壳；API 请求永远走网络，避免把数据写进缓存。 */
-const CACHE = 'inkweave-shell-v1270';
+const CACHE = 'inkweave-shell-v1280';
 const SHELL = [
   '/',
   '/styles.css',

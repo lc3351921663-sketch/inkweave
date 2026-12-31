@@ -416,9 +416,12 @@ body.typewriter .editor{
   display:block;font-size:12.5px;color:#e6dfd0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .lib-meta small{display:block;margin-top:3px;font-size:10px;color:#6a7178;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lib-actions{display:flex;gap:5px;margin-top:7px;opacity:.6;transform:none;transition:opacity .16s}
+.lib-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;opacity:.8;transform:none;transition:opacity .16s}
 .lib-card:hover .lib-actions{opacity:1}
-.lib-actions .mini-btn{font-size:9.5px;padding:3px 7px}
+.lib-actions .mini-btn{font-size:9.5px;padding:3px 7px;white-space:nowrap;flex:0 0 auto}
+/* 触屏没有悬停态，操作按钮必须始终清晰可点 */
+@media (hover:none){.lib-actions{opacity:1}}
+.lib-actions .mini-btn{min-height:24px}
 .lib-now{
   display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:9.5px;color:var(--gold);
   padding:2px 7px;border-radius:999px;border:1px solid rgba(216,173,82,.3);background:rgba(216,173,82,.08);

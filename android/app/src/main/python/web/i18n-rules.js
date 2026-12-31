@@ -26,5 +26,12 @@ window.IW_RULES = [
   [/^(\d+)\s*章\s*·\s*([\d,]+)\s*字(\s*·\s*([A-Za-z0-9\-]+))?$/, '$1 chapters · $2 chars$3'],
   [/^读到第\s*(\d+)\s*章\s*·\s*(\d+)%$/, 'Read to ch. $1 · $2%'],
   [/^(\d+)\s*分钟$/, '$1 min'],
-  [/^([^·]{1,12})\s*·\s*(\d+)\s*章$/, '$1 · $2 chapters']
+  [/^([^·]{1,12})\s*·\s*(\d+)\s*章$/, '$1 · $2 chapters'],
+  [/^展开全部\s*(\d+)\s*章（当前显示前\s*(\d+)\s*章）$/, 'Show all $1 chapters (first $2 shown)'],
+  [/^重新识别章节\s*·《([\s\S]+)》$/, 'Re-detect chapters · $1'],
+  [/^正在并入《([\s\S]+)》…$/, 'Merging into $1…'],
+  [/^已重新识别《([\s\S]+)》：(\d+)\s*章$/, 'Re-detected $1: $2 chapters'],
+  [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，跳过重复\s*(\d+)\s*章$/, 'Merged into $1: $2 chapters, $3 duplicates skipped'],
+  [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章$/, 'Merged into $1: $2 chapters'],
+  [/^《([\s\S]+)》\s*·\s*(\d+)\s*章\s*·\s*([\d,]+)\s*字$/, '$1 · $2 chapters · $3 chars']
 ];
