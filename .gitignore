@@ -23,3 +23,6 @@ android/.idea/
 android/app/src/main/python.egg-info/
 *.apk
 *.idsig
+# 本地运行/测试数据，不上传
+data/
+

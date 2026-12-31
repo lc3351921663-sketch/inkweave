@@ -33,5 +33,9 @@ window.IW_RULES = [
   [/^已重新识别《([\s\S]+)》：(\d+)\s*章$/, 'Re-detected $1: $2 chapters'],
   [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，跳过重复\s*(\d+)\s*章$/, 'Merged into $1: $2 chapters, $3 duplicates skipped'],
   [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章$/, 'Merged into $1: $2 chapters'],
-  [/^《([\s\S]+)》\s*·\s*(\d+)\s*章\s*·\s*([\d,]+)\s*字$/, '$1 · $2 chapters · $3 chars']
+  [/^《([\s\S]+)》\s*·\s*(\d+)\s*章\s*·\s*([\d,]+)\s*字$/, '$1 · $2 chapters · $3 chars'],
+  [/^续传到《([\s\S]+)》$/, 'Append to $1'],
+  [/^合并书架上的《([\s\S]+)》$/, 'Merge the other copy of $1'],
+  [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，跳过重复\s*(\d+)\s*章，多余副本已移除$/, 'Merged into $1: $2 chapters, $3 duplicates skipped; extra copy removed'],
+  [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，多余副本已移除$/, 'Merged into $1: $2 chapters; extra copy removed']
 ];

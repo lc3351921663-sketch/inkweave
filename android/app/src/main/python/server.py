@@ -6189,6 +6189,19 @@ class Handler(BaseHTTPRequestHandler):
         """
         book_id = str(body.get("bookId") or "")
         text = body.get("text") or ""
+        source_id = str(body.get("sourceBookId") or "")
+        remove_source = body.get("removeSource", True) is not False
+        if source_id:
+            # 合并书架上已有的另一本（分批导入造成的同名副本），不要求用户再找原始 txt
+            if source_id == book_id:
+                return self.send_error_json("不能把书合并到它自己")
+            source_meta = book_meta(source_id)
+            if not source_meta:
+                return self.send_error_json("要合并的那本书不存在", 404)
+            try:
+                text = read_book_text(source_id)["text"]
+            except ValueError as exc:
+                return self.send_error_json(str(exc), 404)
         if not isinstance(text, str) or not text.strip():
             return self.send_error_json("没有收到要追加的正文")
         if len(text) > 20_000_000:
@@ -6236,15 +6249,29 @@ class Handler(BaseHTTPRequestHandler):
             meta["words"] = sum(count_words(content) for _, content in unique)
             meta["chapters"] = len(unique)
             meta["updatedAt"] = now_iso()
+            removed_source = False
+            if source_id and remove_source:
+                # 内容已经并入目标书，删除多余的那本副本，书架只留一本
+                src = book_meta(source_id)
+                if src:
+                    DB["books"] = [b for b in DB.get("books", []) if b.get("id") != source_id]
+                    removed_source = True
             save_db()
         BOOK_CACHE.pop(book_id, None)
+        if source_id and remove_source:
+            BOOK_CACHE.pop(source_id, None)
+            try:
+                os.remove(book_file(source_id))
+            except OSError:
+                pass
         added = len(unique) - old_count
         self.send_json({
             "ok": True, "appended": True, "added": added, "skipped": skipped,
-            "book": meta,
-            "message": "已并入《%s》：现共 %d 章%s" % (
+            "book": meta, "removedSource": removed_source,
+            "message": "已并入《%s》：现共 %d 章%s%s" % (
                 meta.get("title"), len(unique),
-                ("，跳过重复 %d 章" % skipped) if skipped else ""),
+                ("，跳过重复 %d 章" % skipped) if skipped else "",
+                "，多余副本已移除" if removed_source else ""),
         })
 
     def book_reparse(self, book_id, body):

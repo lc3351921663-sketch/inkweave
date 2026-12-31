@@ -937,6 +937,44 @@
 
   // 分批导入同一本书：在书架卡片上直接「续传」下一批章节
   function appendBookFile(book) {
+    // 书架上已经有同名副本时，可以直接两本合并，不必再去找原始 txt
+    const siblings = lib.books.filter((b) => b.id !== book.id && (b.title || '') === (book.title || ''));
+    if (!siblings.length) { pickAppendFile(book); return; }
+    showModal({
+      title: `续传到《${book.title}》`,
+      body: `<div class="form-hint">这本书目前 <b>${book.chapters || 0} 章</b>。可以把书架上同名的另一本并进来（内容合并、重复章节自动跳过、多余副本移除），也可以从电脑选新的 txt 接着传。</div>
+        <div style="margin-top:12px">${siblings.map((b) => `
+          <button class="ghost-btn" style="display:flex;justify-content:space-between;gap:12px;width:100%;margin-bottom:8px;text-align:left" data-merge="${esc(b.id)}">
+            <span>合并书架上的《${esc(b.title)}》</span>
+            <span style="opacity:.75;white-space:nowrap">${b.chapters || 0} 章 · ${fmt(b.words || 0)} 字</span>
+          </button>`).join('')}</div>`,
+      actionsHtml: '<button class="primary-btn" data-pick>从电脑选 txt 续传</button>',
+      cancelLabel: '取消',
+      onMount(root, close) {
+        $$('[data-merge]', root).forEach((btn) => btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = '合并中…';
+          try {
+            const res = await api('/api/books/append', {
+              method: 'POST',
+              body: JSON.stringify({ bookId: book.id, sourceBookId: btn.dataset.merge }),
+            });
+            state.qrBooksLoaded = false;
+            close();
+            await loadLibrary();
+            toast(res.message || '已合并');
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = '重试合并';
+            toast('合并失败：' + msg(e), true);
+          }
+        }));
+        $('[data-pick]', root)?.addEventListener('click', () => { close(); pickAppendFile(book); });
+      },
+    });
+  }
+
+  function pickAppendFile(book) {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.txt,text/plain';
