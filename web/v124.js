@@ -593,6 +593,8 @@
     $('#rdNextPage')?.addEventListener('click', () => stepPage(1));
     $('#readerScroll')?.addEventListener('click', (ev) => {
       if (prefs.mode !== 'page') return;
+      // 窄屏/触屏由 v126 触屏层统一点区翻页；两层都处理会让一次点按翻两页
+      if (window.inkweave126 && window.innerWidth <= 900) return;
       const sel = window.getSelection();
       if (sel && String(sel).trim()) return;
       if (ev.target.closest('a,button,mark')) return;
@@ -627,8 +629,9 @@
         } else if (key === 'theme') {
           prefs.theme = v; savePrefs(); applyReaderStyle();
         } else if (key === 'mode') {
-          prefs.mode = v; savePrefs();
+          // 先按旧模式取阅读进度，再切换：否则滚动→分页会因 rd.pages==1 恒拿到 1，跳到末页
           const ratio = currentRatio();
+          prefs.mode = v; savePrefs();
           applyReaderStyle();
           rd.page = 0;
           paginate();
@@ -725,8 +728,11 @@
     });
     $('#libSort').textContent = sort === 'created' ? '最近导入' : '最近阅读';
 
+    const idxNote = lib.index && lib.index.building
+      ? ` · 索引中 ${lib.index.done}/${lib.index.total}`
+      : (lib.index && lib.index.available ? ' · 全文索引' : '');
     const hitHtml = lib.hits.length ? `
-      <div class="lib-section">正文命中 · ${lib.hits.length} 处</div>
+      <div class="lib-section">正文命中 · 共 ${fmt(lib.total || lib.hits.length)} 处${lib.total > lib.hits.length ? `（显示前 ${lib.hits.length} 条）` : ''}${idxNote}</div>
       <div class="lib-grid" style="grid-template-columns:1fr;max-width:900px">
         ${lib.hits.slice(0, 30).map((h, i) => `
           <div class="lib-card" style="padding:10px 12px" data-hit="${i}">
@@ -756,9 +762,10 @@
           const pct = p ? Math.round((p.percent || 0) * 100) : 0;
           const [c1, c2] = coverGradient(b.title || '书');
           const initial = (b.title || '书').trim().slice(0, 1);
+          const coverStyle = b.color ? `background:${esc(b.color)}` : `background:linear-gradient(150deg,${c1},${c2})`;
           return `<div class="lib-card" data-book="${esc(b.id)}">
-            <div class="lib-cover" style="background:linear-gradient(150deg,${c1},${c2})">
-              <b>${esc(initial)}</b>
+            <div class="lib-cover" style="${coverStyle}">
+              ${b.cover ? `<img class="lib-cover-img" src="${esc(b.cover)}?v=${encodeURIComponent(b.updatedAt || '')}" alt="">` : `<b>${esc(initial)}</b>`}
               <span class="lc-title">${esc(b.title || '未命名')}</span>
               ${p ? `<div class="lib-progress"><i style="width:${Math.max(3, pct)}%"></i></div>` : ''}
             </div>
@@ -771,6 +778,7 @@
                 <button class="mini-btn" data-lib-restart="${esc(b.id)}">从头</button>
                 <button class="mini-btn" data-lib-append="${esc(b.id)}" title="把下一批章节（例如后 500 章）并入这本书，重复章节自动跳过">续传</button>
                 <button class="mini-btn" data-lib-reparse="${esc(b.id)}" title="章节数不对、只有几章时点这里重新识别，也可以自定义分章正则">分章</button>
+                <button class="mini-btn" data-lib-info="${esc(b.id)}" title="改书名、作者、封面图或封面底色">信息</button>
                 <button class="mini-btn" data-lib-del="${esc(b.id)}">移除</button>
               </div>
             </div>
@@ -803,6 +811,11 @@
       ev.stopPropagation();
       const book = lib.books.find((b) => b.id === btn.dataset.libReparse);
       if (book) reparseBook(book);
+    }));
+    $$('[data-lib-info]', body).forEach((btn) => btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const book = lib.books.find((b) => b.id === btn.dataset.libInfo);
+      if (book) editBookInfo(book);
     }));
     $$('[data-lib-del]', body).forEach((btn) => btn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
@@ -885,9 +898,12 @@
       const res = await api('/api/books/search?limit=60&q=' + encodeURIComponent(q));
       if (seq !== libSeq || q !== lib.query.trim()) return;
       lib.hits = res.hits || [];
+      lib.total = res.total || 0;
+      lib.index = res.index || null;
     } catch (e) {
       if (seq !== libSeq) return;
       lib.hits = [];
+      lib.total = 0;
     }
     renderLibrary();
   }
@@ -933,6 +949,122 @@
       });
     }
     input.click();
+  }
+
+  // 书籍信息编辑：书名、作者、自定义封面图与封面底色
+  function editBookInfo(book) {
+    const palettes = [
+      ['#2c3f57', '#16202c'], ['#4a3320', '#241708'], ['#2f4a41', '#152520'],
+      ['#3f3358', '#1e1730'], ['#4c2a2a', '#241111'], ['#203a4c', '#0f1c26'],
+    ];
+    let color = book.color || '';
+    let coverData = null;
+    let clearCover = false;
+    const [d1, d2] = coverGradient(book.title || '书');
+    const initial = (book.title || '书').trim().slice(0, 1);
+    showModal({
+      title: `书籍信息 ·《${book.title}》`,
+      body: `
+        <div class="form-grid">
+          <div class="field-col"><label class="field-label">书名</label>
+            <input id="bkTitle" class="field-input" value="${esc(book.title || '')}" maxlength="120"></div>
+          <div class="field-col"><label class="field-label">作者</label>
+            <input id="bkAuthor" class="field-input" value="${esc(book.author || '')}" placeholder="佚名" maxlength="60"></div>
+        </div>
+        <div class="field-label" style="margin:14px 0 8px">封面</div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+          <div id="bkPreview" class="lib-cover" style="width:104px;height:138px;flex:none;aspect-ratio:auto;background:${color ? esc(color) : `linear-gradient(150deg,${d1},${d2})`}">
+            ${book.cover ? `<img class="lib-cover-img" src="${esc(book.cover)}?v=${encodeURIComponent(book.updatedAt || '')}" alt="">` : `<b>${esc(initial)}</b>`}
+          </div>
+          <div style="flex:1;min-width:220px">
+            <input id="bkCoverFile" type="file" accept="image/png,image/jpeg,image/webp" class="field-input">
+            <div class="form-hint" style="margin-top:6px">选一张图做封面，会自动缩到宽 240px 再保存；不选就保留字封面。封面只存本机，不上传。</div>
+            <button class="ghost-btn small" data-cover-clear style="margin-top:8px">清除自定义封面</button>
+            <div class="field-label" style="margin:12px 0 6px">字封面底色</div>
+            <div id="bkSwatches" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              ${palettes.map((p, i) => `<button class="bk-swatch" data-swatch="${i}" title="选这个底色" style="width:34px;height:34px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:linear-gradient(150deg,${p[0]},${p[1]});cursor:pointer"></button>`).join('')}
+              <button class="ghost-btn small" data-swatch-auto>自动</button>
+            </div>
+          </div>
+        </div>
+        <div id="bkMsg" class="form-hint" style="margin-top:10px"></div>`,
+      actionsHtml: '<button class="primary-btn" data-save>保存</button>',
+      cancelLabel: '取消',
+      onMount(root, close) {
+        const preview = $('#bkPreview', root);
+        const note = $('#bkMsg', root);
+        const renderPreview = () => {
+          preview.style.background = color || `linear-gradient(150deg,${d1},${d2})`;
+          preview.innerHTML = coverData ? `<img class="lib-cover-img" src="${coverData}" alt="">`
+            : ((clearCover || !book.cover)
+              ? `<b>${esc(($('#bkTitle', root).value || '书').trim().slice(0, 1))}</b>`
+              : `<img class="lib-cover-img" src="${esc(book.cover)}?v=${encodeURIComponent(book.updatedAt || '')}" alt="">`);
+        };
+        $('#bkTitle', root).addEventListener('input', renderPreview);
+        $$('[data-swatch]', root).forEach((btn) => btn.addEventListener('click', () => {
+          const p = palettes[Number(btn.dataset.swatch)];
+          color = `linear-gradient(150deg,${p[0]},${p[1]})`;
+          renderPreview();
+        }));
+        $('[data-swatch-auto]', root)?.addEventListener('click', () => { color = ''; renderPreview(); });
+        $('[data-cover-clear]', root)?.addEventListener('click', () => {
+          coverData = null;
+          clearCover = true;
+          renderPreview();
+          note.textContent = '已标记清除封面，保存后生效。';
+        });
+        $('#bkCoverFile', root).addEventListener('change', async (ev) => {
+          const file = ev.target.files && ev.target.files[0];
+          if (!file) return;
+          try {
+            coverData = await shrinkImage(file, 240);
+            clearCover = false;
+            renderPreview();
+            note.textContent = `已选择封面（约 ${Math.round(coverData.length / 1024)} KB），保存后生效。`;
+          } catch (err) { note.textContent = '封面读取失败：' + msg(err); }
+        });
+        $('[data-save]', root).addEventListener('click', async () => {
+          const payload = {
+            title: $('#bkTitle', root).value.trim(),
+            author: $('#bkAuthor', root).value.trim(),
+            color,
+          };
+          if (!payload.title) { note.textContent = '书名不能为空'; return; }
+          if (coverData) payload.cover = coverData;
+          else if (clearCover) payload.cover = '';
+          note.textContent = '保存中…';
+          try {
+            await api('/api/books/' + encodeURIComponent(book.id), { method: 'PATCH', body: JSON.stringify(payload) });
+            state.qrBooksLoaded = false;
+            close();
+            await loadLibrary();
+            toast('已保存书籍信息');
+          } catch (e) { note.textContent = '保存失败：' + msg(e); }
+        });
+      },
+    });
+  }
+
+  // 把图片缩到指定宽度再转 jpeg，避免把几 MB 原图塞进请求
+  function shrinkImage(file, width) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取文件失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('不是有效的图片'));
+        img.onload = () => {
+          const scale = Math.min(1, width / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   // 分批导入同一本书：在书架卡片上直接「续传」下一批章节

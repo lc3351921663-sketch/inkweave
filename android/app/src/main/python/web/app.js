@@ -3142,6 +3142,10 @@ function openSearch() {
       <input id="searchQuery" class="field-input" placeholder="搜正文、人物、设定、伏笔、素材…">
       <button class="primary-btn small" data-search>检索</button>
     </div>
+    <div class="tool-actions" style="margin:8px 0 2px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button class="ghost-btn small" data-open-replace>全局替换 / 改名</button>
+      <span class="form-hint">检索负责定位；改人名、统一术语走替换，可单次撤销。</span>
+    </div>
     <div id="searchMeta" class="form-hint"></div>
     <div id="searchResults" class="search-results"></div>`;
 
@@ -3205,6 +3209,12 @@ function openSearch() {
       };
 
       $('[data-search]', root).addEventListener('click', run);
+      $('[data-open-replace]', root)?.addEventListener('click', () => {
+        const q = input.value.trim();
+        close();
+        if (window.inkweaveReplace) window.inkweaveReplace({ query: q });
+        else toast('替换面板还没加载好，请从工具箱打开', true);
+      });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); run(); }
       });

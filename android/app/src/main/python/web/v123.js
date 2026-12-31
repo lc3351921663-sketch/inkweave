@@ -166,11 +166,11 @@
   }
 
   /* ---------------- 全局替换 ---------------- */
-  async function openReplace() {
+  async function openReplace(prefill) {
     const body = `
       <div class="tool-hint">用于人物改名、统一术语、替换错别字。会同时改正文、章纲、摘要、人物卡、设定、素材、时间线与伏笔。</div>
       <div class="form-grid">
-        <div class="form-field"><label>查找</label><input data-rep-query placeholder="旧名字 / 旧术语"></div>
+        <div class="form-field"><label>查找</label><input data-rep-query placeholder="旧名字 / 旧术语" value="${esc((prefill && prefill.query) || '')}"></div>
         <div class="form-field"><label>替换为</label><input data-rep-with placeholder="新名字 / 新术语"></div>
         <div class="form-field"><label>范围</label><select data-rep-scope>
           <option value="all">全部</option><option value="chapters">仅章节</option><option value="characters">仅人物</option>
@@ -217,11 +217,37 @@
             const res = await api(`/api/projects/${state.projectId}/replace`, { method: 'POST', body: JSON.stringify(collectBody(true)) });
             toast(`已替换 ${res.total} 处`);
             await reloadProject();
+            if (res.opId) {
+              // 只撤销这一次替换，不必整库回滚到快照
+              const bar = document.createElement('div');
+              bar.className = 'rep-sum';
+              bar.innerHTML = `已替换 ${res.total} 处。<button class="ghost-btn small" data-rep-undo>撤销这次替换</button>`;
+              const out = $('[data-rep-result]', root);
+              out.prepend(bar);
+              bar.querySelector('[data-rep-undo]').addEventListener('click', async (ev) => {
+                ev.target.disabled = true;
+                try {
+                  const undo = await api(`/api/projects/${state.projectId}/replace/undo`, {
+                    method: 'POST', body: JSON.stringify({ opId: res.opId }),
+                  });
+                  toast(undo.message || '已撤销那次替换');
+                  bar.textContent = '已撤销那次替换，原文已恢复。';
+                  await reloadProject();
+                } catch (e) {
+                  ev.target.disabled = false;
+                  toast('撤销失败：' + msg(e), true);
+                }
+              });
+            }
           } catch (e) { toast('替换失败：' + msg(e), true); }
         });
+        // 从检索面板带关键词进来时直接统计影响范围
+        if (prefill && prefill.query) $('[data-rep-preview]', root).click();
       },
     });
   }
+
+  window.inkweaveReplace = openReplace;
 
   /* ---------------- 故事线 / POV ---------------- */
   function openLanes() {

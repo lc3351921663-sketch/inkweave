@@ -534,7 +534,8 @@ kbd{
 /* ---------- modal ---------- */
 .modal-backdrop{
   position:fixed;inset:0;background:rgba(5,7,8,.68);backdrop-filter:blur(3px);
-  z-index:50;display:flex;align-items:center;justify-content:center;padding:28px;
+  /* 必须高于书库(95)、阅读器(92)、命令面板(130)，否则书库里的信息编辑等弹窗会被书架盖住 */
+  z-index:1200;display:flex;align-items:center;justify-content:center;padding:28px;
   animation:fade .14s ease;
 }
 @keyframes fade{from{opacity:0}to{opacity:1}}
@@ -605,7 +606,8 @@ kbd{
 
 /* toast */
 .toast{
-  position:fixed;left:50%;bottom:30px;transform:translate(-50%,12px);z-index:80;
+  /* 高于书库(95)与弹窗(1200)，保证保存成功/失败提示在任何界面都看得见 */
+  position:fixed;left:50%;bottom:30px;transform:translate(-50%,12px);z-index:1500;
   background:#232a31;border:1px solid #333c45;color:var(--text-2);
   padding:9px 18px;border-radius:22px;font-size:12px;opacity:0;visibility:hidden;pointer-events:none;
   transition:opacity .22s, transform .22s, visibility .22s;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:70vw;

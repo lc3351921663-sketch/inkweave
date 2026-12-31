@@ -23,6 +23,7 @@ import random
 import socket
 import subprocess
 import tempfile
+import sqlite3
 import threading
 import webbrowser
 import zipfile
@@ -62,7 +63,7 @@ DATA_DIR = _data_dir()
 DB_PATH = os.path.join(DATA_DIR, "db.json")
 BOOK_DIR = os.path.join(DATA_DIR, "books")
 
-APP_VERSION = "1.28.0"
+APP_VERSION = "1.29.0"
 COLLECTIONS = ("chapters", "characters", "lore", "outline", "foreshadows", "versions", "volumes", "materials", "prompts", "skills", "timeline", "citations", "inbox")
 VERSION_LIMIT = 20
 BRANCH_LIMIT = 30
@@ -299,6 +300,44 @@ def safe_book_id(book_id):
     return re.sub(r"[^\w\-]+", "", str(book_id or ""))[:80]
 
 
+COVER_DIR = os.path.join(DATA_DIR, "covers")
+REPLACE_BACKUP_DIR = os.path.join(DATA_DIR, "replace-backups")
+
+
+def remove_cover_file(book_id):
+    if not os.path.isdir(COVER_DIR):
+        return
+    prefix = safe_book_id(book_id) + "."
+    for name in os.listdir(COVER_DIR):
+        if name.startswith(prefix):
+            try:
+                os.remove(os.path.join(COVER_DIR, name))
+            except OSError:
+                pass
+
+
+def save_cover_image(book_id, data_url):
+    """封面以文件形式存到数据目录，避免把 base64 大图塞进 db.json。"""
+    m = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", data_url, re.S)
+    if not m:
+        raise ValueError("封面只支持 PNG / JPG / WebP 图片")
+    try:
+        raw = base64.b64decode(m.group(2))
+    except Exception:
+        raise ValueError("封面图片数据无法解析")
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError("封面图片超过 4MB，请换一张小一点的")
+    if len(raw) < 32:
+        raise ValueError("封面图片内容不完整")
+    os.makedirs(COVER_DIR, exist_ok=True)
+    remove_cover_file(book_id)
+    ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
+    filename = "%s.%s" % (safe_book_id(book_id), ext)
+    with open(os.path.join(COVER_DIR, filename), "wb") as handle:
+        handle.write(raw)
+    return filename
+
+
 def book_file(book_id):
     return os.path.join(BOOK_DIR, "%s.txt" % safe_book_id(book_id))
 
@@ -405,6 +444,178 @@ def book_chapters(book_id):
     return chapters
 
 
+# ---------- 书库全文索引（SQLite FTS5 trigram） ----------
+# trigram 对 >=3 字符的 LIKE 走索引，更短的词退化为表内扫描；
+# 命中处数在 SQL 里按 lower/replace 精确计算，不再只是「已扫描部分」的计数。
+INDEX_DB_PATH = os.path.join(DATA_DIR, "book-index.db")
+INDEX_STATE = {"building": False, "done": 0, "total": 0, "error": "", "available": False}
+INDEX_WRITE_LOCK = threading.Lock()
+
+
+def index_connect():
+    conn = sqlite3.connect(INDEX_DB_PATH, timeout=60)
+    conn.execute(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS book_fts USING fts5("
+        "book_id UNINDEXED, chapter_index UNINDEXED, title, body, tokenize='trigram')")
+    conn.execute("CREATE TABLE IF NOT EXISTS index_meta(key TEXT PRIMARY KEY, value TEXT)")
+    return conn
+
+
+def index_signature(meta):
+    return "%s|%s|%s|%s" % (
+        meta.get("updatedAt"), meta.get("chapters"), meta.get("words"), meta.get("title"))
+
+
+def reindex_book(book_id, conn=None):
+    """重建单本书的索引；导入、续传、重分章、改名后调用，保持索引与书库一致。"""
+    with INDEX_WRITE_LOCK:
+        own = conn is None
+        if own:
+            conn = index_connect()
+        try:
+            meta = book_meta(book_id)
+            conn.execute("DELETE FROM book_fts WHERE book_id=?", (book_id,))
+            if meta:
+                try:
+                    chapters = book_chapters(book_id)
+                except ValueError:
+                    chapters = []
+                conn.executemany(
+                    "INSERT INTO book_fts(book_id,chapter_index,title,body) VALUES(?,?,?,?)",
+                    [(book_id, c["index"], c["title"], c["body"]) for c in chapters])
+                conn.execute("INSERT OR REPLACE INTO index_meta(key,value) VALUES(?,?)",
+                             ("sig:" + book_id, index_signature(meta)))
+            else:
+                conn.execute("DELETE FROM index_meta WHERE key=?", ("sig:" + book_id,))
+            conn.commit()
+        finally:
+            if own:
+                conn.close()
+
+
+def ensure_book_index(force=False):
+    """后台建/补索引，不阻塞启动与阅读；重复调用不会并发建两遍。"""
+    if INDEX_STATE["building"]:
+        return
+
+    def worker():
+        conn = None
+        try:
+            conn = index_connect()
+            INDEX_STATE["available"] = True
+            books = list(DB.get("books", []))
+            INDEX_STATE["total"] = len(books)
+            INDEX_STATE["done"] = 0
+            for meta in books:
+                key = "sig:" + meta["id"]
+                row = conn.execute("SELECT value FROM index_meta WHERE key=?", (key,)).fetchone()
+                if force or not row or row[0] != index_signature(meta):
+                    try:
+                        reindex_book(meta["id"], conn)
+                    except Exception as exc:  # 单本失败不影响其他书
+                        INDEX_STATE["error"] = str(exc)[:200]
+                INDEX_STATE["done"] += 1
+            ids = {b["id"] for b in books}
+            for (bid,) in conn.execute("SELECT DISTINCT book_id FROM book_fts").fetchall():
+                if bid not in ids:
+                    conn.execute("DELETE FROM book_fts WHERE book_id=?", (bid,))
+                    conn.execute("DELETE FROM index_meta WHERE key=?", ("sig:" + bid,))
+            conn.commit()
+        except Exception as exc:
+            INDEX_STATE["error"] = str(exc)[:200]
+            INDEX_STATE["available"] = False
+        finally:
+            if conn is not None:
+                conn.close()
+            INDEX_STATE["building"] = False
+
+    INDEX_STATE["building"] = True
+    INDEX_STATE["error"] = ""
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def index_status():
+    return {
+        "available": INDEX_STATE["available"],
+        "building": INDEX_STATE["building"],
+        "done": INDEX_STATE["done"],
+        "total": INDEX_STATE["total"],
+        "error": INDEX_STATE["error"],
+        "indexedBooks": len(DB.get("books", [])) if INDEX_STATE["available"] else 0,
+        "sizeBytes": os.path.getsize(INDEX_DB_PATH) if os.path.exists(INDEX_DB_PATH) else 0,
+    }
+
+
+def _like_pattern(keyword):
+    escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return "%" + escaped + "%"
+
+
+def fts_search_books(keyword, books, limit=200):
+    """走索引检索；只对「索引已是最新」的书使用，其余书由调用方回退扫描。"""
+    fresh = {}
+    conn = sqlite3.connect(INDEX_DB_PATH, timeout=60)
+    try:
+        for meta in books:
+            row = conn.execute("SELECT value FROM index_meta WHERE key=?",
+                               ("sig:" + meta["id"],)).fetchone()
+            if row and row[0] == index_signature(meta):
+                fresh[meta["id"]] = meta
+        if not fresh:
+            return {"hits": [], "total": 0, "books": {}, "used": []}
+        marks = ",".join("?" * len(fresh))
+        ids = list(fresh)
+        like = _like_pattern(keyword)
+        where = "body LIKE ? ESCAPE '\\' AND book_id IN (%s)" % marks
+        count_expr = "(length(lower(body)) - length(replace(lower(body), lower(?), ''))) / ?"
+        # 命中处数、每本计数都在 SQL 里聚合，Python 只取需要展示片段的章节
+        summary = conn.execute(
+            "SELECT book_id, sum(%s) FROM book_fts WHERE %s GROUP BY book_id" % (count_expr, where),
+            [keyword, max(1, len(keyword)), like] + ids).fetchall()
+        per_book = {bid: int(n or 0) for bid, n in summary}
+        total = sum(per_book.values())
+        rows = conn.execute(
+            "SELECT book_id, chapter_index, title FROM book_fts WHERE " + where +
+            " ORDER BY book_id, chapter_index LIMIT ?", [like] + ids + [limit]).fetchall()
+        hits = []
+        low = keyword.lower()
+        for book_id, chapter_index, title in rows:
+            if len(hits) >= limit:
+                break
+            row = conn.execute(
+                "SELECT body FROM book_fts WHERE book_id=? AND chapter_index=?",
+                (book_id, chapter_index)).fetchone()
+            if not row:
+                continue
+            body = row[0]
+            haystack = body.lower()
+            meta = fresh[book_id]
+            pos = 0
+            per_chapter = 0
+            while len(hits) < limit and per_chapter < 8:
+                found = haystack.find(low, pos)
+                if found < 0:
+                    break
+                left = max(0, found - 90)
+                right = min(len(body), found + len(keyword) + 110)
+                hits.append({
+                    "bookId": book_id,
+                    "bookTitle": meta.get("title") or "",
+                    "author": meta.get("author") or "",
+                    "chapterIndex": chapter_index,
+                    "chapterTitle": title,
+                    "offset": found,
+                    "context": body[left:right].replace("\n", " "),
+                    "hitStart": found - left,
+                    "hitLen": len(keyword),
+                })
+                per_chapter += 1
+                pos = found + max(1, len(keyword))
+        return {"hits": hits, "total": total, "books": per_book, "used": list(fresh)}
+    finally:
+        conn.close()
+
+
 def search_in_book(book_id, keyword, limit=120):
     """在一本书里找关键词，返回带上下文的命中片段。"""
     meta = book_meta(book_id)
@@ -443,8 +654,6 @@ def search_in_book(book_id, keyword, limit=120):
                 })
                 per_chapter += 1
             pos = found + max(1, len(needle))
-        if len(hits) >= limit:
-            break
     return {"book": meta, "hits": hits, "total": total}
 
 
@@ -873,6 +1082,7 @@ def project_replace(pid, body, apply=False):
     if apply:
         snapshot_now("before-replace")
     hits, total = [], 0
+    backup_rows = []  # 本次替换的原始值，用于「只撤销这一次」而不是整库回滚
     for coll, fields in REPLACE_FIELDS.items():
         if scope != "all" and scope != coll:
             continue
@@ -895,6 +1105,8 @@ def project_replace(pid, body, apply=False):
                         "after": new_value[max(0, idx - 30): idx + len(replacement) + 40],
                     })
                 if apply:
+                    backup_rows.append({"collection": coll, "id": item.get("id"),
+                                        "field": field, "value": value})
                     item[field] = new_value
             for field in REPLACE_LIST_FIELDS.get(coll, ()):
                 rows = item.get(field)
@@ -914,14 +1126,24 @@ def project_replace(pid, body, apply=False):
                                      "count": changed, "before": "、".join(rows[:6]),
                                      "after": "、".join(new_rows[:6])})
                     if apply:
+                        backup_rows.append({"collection": coll, "id": item.get("id"),
+                                            "field": field, "value": rows})
                         item[field] = new_rows
+    op_id = ""
     if apply and total:
+        op_id = "rp_" + uuid.uuid4().hex[:12]
+        os.makedirs(REPLACE_BACKUP_DIR, exist_ok=True)
+        with open(os.path.join(REPLACE_BACKUP_DIR, op_id + ".json"), "w", encoding="utf-8") as handle:
+            json.dump({"opId": op_id, "projectId": pid, "createdAt": now_iso(),
+                       "query": query, "replacement": replacement, "rows": backup_rows},
+                      handle, ensure_ascii=False)
         for item in DB.get("chapters") or []:
             if item.get("projectId") == pid:
                 item["rev"] = int(item.get("rev") or 0) + 1
         touch_project(pid)
         save_db()
-    return {"query": query, "replacement": replacement, "total": total, "hits": hits, "applied": bool(apply and total)}
+    return {"query": query, "replacement": replacement, "total": total, "hits": hits,
+            "applied": bool(apply and total), "opId": op_id}
 
 
 # ---------------- v1.23 冲突体检 ----------------
@@ -4216,6 +4438,11 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     since = 0
                 return self.send_json(DICTATION.poll(since))
+            if path == "/api/books/index/status":
+                return self.send_json(index_status())
+            m = re.match(r"^/api/books/([\w-]+)/cover$", path)
+            if m:
+                return self.book_cover(m.group(1))
             m = re.match(r"^/api/books/([\w-]+)/chapters$", path)
             if m:
                 return self.book_chapters_api(m.group(1))
@@ -4336,6 +4563,12 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/projects/([\w-]+)/market$", path)
             if m:
                 return self.project_market(m.group(1), body)
+            m = re.match(r"^/api/projects/([\w-]+)/replace/undo$", path)
+            if m:
+                return self.project_replace_undo(m.group(1), body)
+            if path == "/api/books/index/rebuild":
+                ensure_book_index(force=True)
+                return self.send_json({"ok": True, "index": index_status()})
             if path == "/api/items":
                 return self.create_item(body)
             if path == "/api/items/reorder":
@@ -4440,6 +4673,9 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/skills/([\w-]+)$", path)
             if m:
                 return self.patch_skill(m.group(1), body)
+            m = re.match(r"^/api/books/([\w-]+)$", path)
+            if m:
+                return self.book_update(m.group(1), body)
             return self.send_error_json("未知接口", 404)
         except Exception as exc:
             return self.send_error_json("服务器错误：%s" % exc, 500)
@@ -6025,6 +6261,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- reference books（素材台 · 书籍） ----
     def books_list(self):
+        # 桌面 / 安卓任一入口首次打开书库都会补建索引，已建则不会重复触发
+        if not INDEX_STATE["available"] and not INDEX_STATE["building"]:
+            ensure_book_index()
         books = sorted(DB.get("books", []), key=lambda b: b.get("createdAt", ""), reverse=True)
         out = []
         for book in books:
@@ -6039,11 +6278,14 @@ class Handler(BaseHTTPRequestHandler):
                 "words": book.get("words") or 0,
                 "chapters": book.get("chapters") or 0,
                 "createdAt": book.get("createdAt"),
+                "updatedAt": book.get("updatedAt"),
+                "color": book.get("color") or "",
+                "cover": ("/api/books/%s/cover" % book.get("id")) if book.get("cover") else "",
                 "progress": progress or None,
                 "percent": round(min(1.0, max(0.0, float(progress.get("percent") or 0))), 4) if progress else 0,
                 "bookmarks": len([b for b in DB.get("bookmarks", []) if b.get("bookId") == book.get("id")]),
             })
-        self.send_json({"books": out, "total": len(out)})
+        self.send_json({"books": out, "total": len(out), "index": index_status()})
 
     # ---- 阅读进度 / 书签（v1.24） ----
     def book_progress_save(self, book_id, body):
@@ -6176,6 +6418,7 @@ class Handler(BaseHTTPRequestHandler):
             }
             DB["books"].append(item)
             save_db()
+        ensure_book_index()
         self.send_json({
             "ok": True, "duplicate": False, "book": item,
             "message": "已导入《%s》，识别 %d 章" % (title, len(chapters)),
@@ -6265,6 +6508,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
         added = len(unique) - old_count
+        ensure_book_index()
         self.send_json({
             "ok": True, "appended": True, "added": added, "skipped": skipped,
             "book": meta, "removedSource": removed_source,
@@ -6301,10 +6545,94 @@ class Handler(BaseHTTPRequestHandler):
         cached = BOOK_CACHE.get(book_id)
         if cached is not None:
             cached["chapters"] = None
+        ensure_book_index()
         self.send_json({
             "ok": True, "book": meta,
             "message": "已重新识别《%s》：%d 章" % (meta.get("title"), len(pairs)),
         })
+
+    def book_update(self, book_id, body):
+        """书籍信息编辑：书名、作者、封面底色、自定义封面图。"""
+        with DB_LOCK:
+            meta = book_meta(book_id)
+            if not meta:
+                return self.send_error_json("书籍不存在", 404)
+            title = str(body.get("title", meta.get("title") or "")).strip()
+            if not title:
+                return self.send_error_json("书名不能为空")
+            meta["title"] = title[:120]
+            if "author" in body:
+                meta["author"] = str(body.get("author") or "").strip()[:60]
+            if "color" in body:
+                meta["color"] = str(body.get("color") or "").strip()[:40]
+            cover = body.get("cover", None)
+            if cover == "":
+                meta.pop("cover", None)
+                remove_cover_file(book_id)
+            elif isinstance(cover, str) and cover.startswith("data:image/"):
+                try:
+                    meta["cover"] = save_cover_image(book_id, cover)
+                except ValueError as exc:
+                    return self.send_error_json(str(exc))
+            meta["updatedAt"] = now_iso()
+            save_db()
+        try:
+            reindex_book(book_id)
+        except Exception:
+            pass
+        self.send_json({"ok": True, "book": meta, "message": "已保存书籍信息"})
+
+    def book_cover(self, book_id):
+        meta = book_meta(book_id)
+        if not meta or not meta.get("cover"):
+            return self.send_error_json("这本书还没有自定义封面", 404)
+        path = os.path.join(COVER_DIR, os.path.basename(meta["cover"]))
+        if not os.path.exists(path):
+            return self.send_error_json("封面文件已丢失", 404)
+        ext = os.path.splitext(path)[1].lower()
+        ctype = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                 ".png": "image/png", ".webp": "image/webp"}.get(ext, "application/octet-stream")
+        with open(path, "rb") as handle:
+            data = handle.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def project_replace_undo(self, project_id, body):
+        op_id = re.sub(r"[^\w\-]+", "", str(body.get("opId") or ""))
+        path = os.path.join(REPLACE_BACKUP_DIR, op_id + ".json")
+        if not op_id or not os.path.exists(path):
+            return self.send_error_json("这次替换的备份不存在（可能已经撤销过）", 404)
+        with open(path, "r", encoding="utf-8") as handle:
+            backup = json.load(handle)
+        if backup.get("projectId") != project_id:
+            return self.send_error_json("备份与当前项目不符", 400)
+        restored = 0
+        with DB_LOCK:
+            for row in backup.get("rows") or []:
+                coll = row.get("collection")
+                if coll not in DB:
+                    continue
+                item = next((x for x in DB.get(coll) or []
+                             if x.get("id") == row.get("id") and x.get("projectId") == project_id), None)
+                if item is None:
+                    continue
+                item[row.get("field")] = row.get("value")
+                restored += 1
+            for ch in DB.get("chapters") or []:
+                if ch.get("projectId") == project_id:
+                    ch["rev"] = int(ch.get("rev") or 0) + 1
+            touch_project(project_id)
+            save_db()
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        self.send_json({"ok": True, "restored": restored,
+                        "message": "已撤销那次替换，恢复 %d 处原文" % restored})
 
     def book_delete(self, book_id):
         with DB_LOCK:
@@ -6314,10 +6642,12 @@ class Handler(BaseHTTPRequestHandler):
             DB["books"] = [b for b in DB.get("books", []) if b.get("id") != book_id]
             save_db()
         BOOK_CACHE.pop(book_id, None)
+        remove_cover_file(book_id)
         try:
             os.remove(book_file(book_id))
         except OSError:
             pass
+        ensure_book_index()
         self.send_json({"ok": True})
 
     def book_detail(self, book_id):
@@ -6382,22 +6712,35 @@ class Handler(BaseHTTPRequestHandler):
         books = [b for b in books if b]
         hits = []
         total = 0
-        scanned = []
-        for book in books:
+        per_book = {}
+        used = set()
+        if INDEX_STATE["available"] and os.path.exists(INDEX_DB_PATH):
             try:
-                result = search_in_book(book["id"], keyword, limit=limit - len(hits))
+                indexed = fts_search_books(keyword, books, limit=limit)
+                hits.extend(indexed["hits"])
+                total += indexed["total"]
+                per_book.update(indexed["books"])
+                used = set(indexed["used"])
+            except Exception:
+                used = set()  # 索引异常时整库回退扫描，保证结果完整
+        for book in books:
+            if book["id"] in used:
+                continue
+            try:
+                result = search_in_book(book["id"], keyword, limit=max(1, limit - len(hits)))
             except ValueError:
                 continue
-            scanned.append({"id": book["id"], "title": book.get("title"), "total": result["total"]})
             total += result["total"]
+            per_book[book["id"]] = result["total"]
             hits.extend(result["hits"])
-            if len(hits) >= limit:
-                break
+        scanned = [{"id": b["id"], "title": b.get("title"),
+                    "total": per_book.get(b["id"], 0), "indexed": b["id"] in used} for b in books]
         self.send_json({
             "query": keyword,
             "hits": hits[:limit],
             "total": total,
             "books": scanned,
+            "index": index_status(),
         })
 
     def import_materials(self, body):
@@ -6651,6 +6994,7 @@ def main():
     print("")
     if "--open" in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    ensure_book_index()  # 后台补建书库全文索引，不阻塞启动与阅读
     try:
         server.serve_forever()
     except KeyboardInterrupt:

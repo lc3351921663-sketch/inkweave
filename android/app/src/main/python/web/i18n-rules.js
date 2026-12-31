@@ -1,5 +1,6 @@
 /* 墨织 InkWeave · 语言规则（带数字的拼接串，词典无法精确匹配时用正则换算） */
 window.IW_RULES = [
+  [/^第\s*(\d+)\s*\/\s*(\d+)\s*章\s*·\s*(\d+)\s*\/\s*(\d+)\s*页$/, 'Ch. $1 / $2 · p. $3 / $4'],
   [/^第\s*(\d+)\s*\/\s*(\d+)\s*章\s*·\s*([\s\S]+)$/, 'Ch. $1 / $2 · $3'],
   [/^第\s*(\d+)\s*章\s*·\s*([\s\S]+)$/, 'Chapter $1 · $2'],
   [/^第\s*(\d+)\s*章$/, 'Chapter $1'],
@@ -37,5 +38,12 @@ window.IW_RULES = [
   [/^续传到《([\s\S]+)》$/, 'Append to $1'],
   [/^合并书架上的《([\s\S]+)》$/, 'Merge the other copy of $1'],
   [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，跳过重复\s*(\d+)\s*章，多余副本已移除$/, 'Merged into $1: $2 chapters, $3 duplicates skipped; extra copy removed'],
-  [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，多余副本已移除$/, 'Merged into $1: $2 chapters; extra copy removed']
+  [/^已并入《([\s\S]+)》：现共\s*(\d+)\s*章，多余副本已移除$/, 'Merged into $1: $2 chapters; extra copy removed'],
+  [/^书籍信息 ·《([\s\S]+)》$/, 'Book info · $1'],
+  [/^已替换\s*(\d+)\s*处。$/, 'Replaced $1 occurrences.'],
+  [/^正文命中 · 共 ([\d,]+) 处 · 全文索引$/, 'Text hits: $1 · full-text index'],
+  [/^正文命中 · 共 ([\d,]+) 处（显示前 (\d+) 条） · 全文索引$/, 'Text hits: $1 (showing $2) · full-text index'],
+  [/^正文命中 · 共 ([\d,]+) 处 · 索引中 (\d+)\/(\d+)$/, 'Text hits: $1 · indexing $2/$3'],
+  [/^正文命中 · 共 ([\d,]+) 处（显示前 (\d+) 条） · 索引中 (\d+)\/(\d+)$/, 'Text hits: $1 (showing $2) · indexing $3/$4'],
+  [/^已选择封面（约 (\d+) KB），保存后生效。$/, 'Cover selected (about $1 KB); save to apply.']
 ];
