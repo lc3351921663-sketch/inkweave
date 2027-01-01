@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/v125.css">
 <link rel="stylesheet" href="/v126.css">
 <link rel="stylesheet" href="/i18n.css">
+<link rel="stylesheet" href="/v130.css">
 <link rel="preload" as="image" href="/assets/ambient-night.jpg">
 </head>
 <body class="splashing">
@@ -81,6 +82,7 @@
     <div class="project-switcher">
       <select id="projectSelect" aria-label="切换作品"></select>
       <button id="newProjectBtn" class="icon-btn" title="新建作品">＋</button>
+      <button id="projectEditBtn" class="icon-btn" title="作品设置：改书名、类型、一句话简介、目标字数">✎</button>
     </div>
 
     <div class="topbar-spacer"></div>
@@ -129,6 +131,9 @@
       <button id="rightToggle" class="nav-btn icon-only right-toggle" title="打开侧栏">
         <svg class="ico"><use href="#i-panel"/></svg>
       </button>
+      <button id="themeBtn" class="nav-btn icon-only theme-btn" title="界面主题：夜色 / 墨蓝 / 夜森林 / 宣纸 / 护眼绿 / 护眼黄 / 月白">
+        <span class="theme-dot" aria-hidden="true"></span>
+      </button>
       <button id="langBtn" class="nav-btn lang-btn" title="切换到英文 / Switch to English" aria-pressed="false">
         <svg class="ico"><use href="#i-globe"/></svg><span class="nb-label">EN</span>
       </button>
@@ -164,6 +169,7 @@
         <button id="contractBtn" class="ghost-btn small" title="本章合同与门禁检查">合同</button>
         <button id="commitBtn" class="ghost-btn small" title="章节提交、事实账本与双时间线">提交</button>
         <button id="versionsBtn" class="ghost-btn small" title="章节版本历史">历史</button>
+        <button id="formatBtn" class="ghost-btn small" title="一键整理排版：段首空两格、空行归一、去首尾空白（可只整理选中部分）">排版</button>
         <button id="citeBtn" class="ghost-btn small" title="本章引用的素材与书籍原文">引用 0</button>
         <span id="wordCount" class="wordcount">0 字</span>
       </div>
@@ -480,6 +486,7 @@
         <button id="qrClose" class="icon-btn" title="收起素材台（Esc）">×</button>
       </div>
       <div class="chips qr-tabs" id="qrTabs">
+        <button class="chip" data-qr="read" title="边写边读：左边写，右边看书，记住每本读到哪里">读书</button>
         <button class="chip active" data-qr="books">书籍</button>
         <button class="chip" data-qr="library">素材库</button>
         <button class="chip" data-qr="mine">我的素材</button>
@@ -689,5 +696,7 @@
 <script src="/i18n.js"></script>
 <script src="/v126.js"></script>
 <script src="/v129.js"></script>
+<script src="/guide-v130.js"></script>
+<script src="/v130.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@
     ['export', '投稿导出', '宋体小四、1.5 倍行距 docx'],
     ['trash', '回收站', '删掉的作品 30 天内可恢复'],
     ['touch', '手机输入条', '标点、上下段、撤销重做'],
+    ['guide', '写作指南', '以《龙蛇演义》前十章为例，走一遍所有功能'],
   ];
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -39,6 +40,7 @@
             backup: openBackup, lan: openLan, replace: openReplace, lanes: openLanes,
             conflicts: openConflicts, citations: openCitations, inbox: openInbox,
             tts: openTts, export: openExport, trash: openTrash, touch: () => toggleTouchBar(true),
+            guide: () => window.openWritingGuide && window.openWritingGuide(),
           }[btn.dataset.tool];
           if (run) run();
         }));
