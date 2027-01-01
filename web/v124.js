@@ -778,7 +778,7 @@
                 <button class="mini-btn" data-lib-restart="${esc(b.id)}">从头</button>
                 <button class="mini-btn" data-lib-append="${esc(b.id)}" title="把下一批章节（例如后 500 章）并入这本书，重复章节自动跳过">续传</button>
                 <button class="mini-btn" data-lib-reparse="${esc(b.id)}" title="章节数不对、只有几章时点这里重新识别，也可以自定义分章正则">分章</button>
-                <button class="mini-btn" data-lib-info="${esc(b.id)}" title="改书名、作者、封面图或封面底色">信息</button>
+                <button class="mini-btn" data-lib-info="${esc(b.id)}" title="改书名、作者、封面图或封面底色">改名/信息</button>
                 <button class="mini-btn" data-lib-del="${esc(b.id)}">移除</button>
               </div>
             </div>

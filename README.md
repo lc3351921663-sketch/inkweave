@@ -29,7 +29,11 @@
 - 三栏工作台：目录 / 编辑器 / 右栏（素材、AI、版本），桌面三栏、手机抽屉、平板自适应
 - 书籍分批续传合并：分批导入同一本书（例如每次 500 章）时自动识别同名书，可并入原书并跳过重复章节；书架卡片也有「续传」入口
 - 章节识别增强：支持【000】编号、序章 / 楔子 / 番外 / 尾声 / 卷 N / Chapter N；章节数不对可一键重新识别或自定义分章正则；超长章自动按段落细分，阅读不再一次渲染几十万字
-- 素材台（`Alt+Q`）：与写作页等大的全屏翻转面板，左边写、右边翻，边写边查
+- 素材台（`Alt+Q`）：与写作页等大的对开面板，左边写、右边翻，边写边查；「读书」页签只留正文，点按唤出章节栏，**每本书记住读到哪一章哪一处**
+- 一键整理排版：段首空两格、段落间空行归一、去首尾空白，「第 X 章」等标题行自动不缩进；可只整理选中部分，应用前自动存版本
+- 改名入口：顶栏「✎」改作品名 / 类型 / 简介 / 目标，目录每行「✎」改章节名，书库目录与书架也能改章节名、书名、作者、封面
+- 书籍信息编辑与全文索引：大书库后台建索引，总命中数精确；正文全局查找替换（改人名、统一术语，可撤销）
+- 阅读器长章懒渲染与分页模式：上千段的长章滚动不卡，分页记住每章页码
 - 书库 + 沉浸阅读器：导入 TXT（自动识别 GBK / GB18030 / UTF-8 / UTF-16）、《龙蛇演义》级大文件分章
 - 素材全文搜索：关键词命中高亮、跳转到书内位置、可把段落一键送进正文
 - 世界书 / 人物卡 / 伏笔台账 / 分层章纲 / 时间线，全部结构化保存
@@ -44,17 +48,19 @@
 
 **界面与语言**
 - 中英双语一键切换（顶栏地球键 + 设置里的「界面语言」两行），界面文案、日历、单位全部切换；**小说正文、书名、章节名不翻译**
-- 深色主题、奇幻启动动画、无浅色/低对比界面
+- 七款界面主题：夜色、墨蓝、夜森林三款夜间底纹；宣纸、护眼绿、护眼黄、月白四款白天护眼纸色，顶栏一键切换并记住
+- 写作指南：工具箱内置以《龙蛇演义》前十章为例的功能导览
+- 深色主题、奇幻启动动画、无低对比界面
 
 ### 快速开始
 
-**Windows 安装包（推荐）**：`墨织 InkWeave Setup 1.28.0.exe`
+**Windows 安装包（推荐）**：`墨织 InkWeave Setup 1.30.0.exe`
 
 - 单文件安装器，按当前用户安装到 `%LOCALAPPDATA%\Programs\InkWeave`，不需要管理员权限，也不需要装 Python
 - 自动创建桌面 / 开始菜单快捷方式；卸载在「设置 → 应用」或安装目录的 `uninstall.exe`；数据在 `%APPDATA%\InkWeave`，卸载不删除
 - 未购买商业代码签名证书，SmartScreen 可能提示「未知发布者」→「更多信息 → 仍要运行」
 
-**安卓手机 / 平板**：`墨织 InkWeave 1.28.0 Android.apk`（19.3 MB，arm64-v8a + x86_64，Android 7.0+）
+**安卓手机 / 平板**：`墨织 InkWeave 1.30.0 Android.apk`（19.3 MB，arm64-v8a + x86_64，Android 7.0+）
 
 - 完全离线，只监听 `127.0.0.1`，不申请存储权限
 - 已固定证书签名，可覆盖升级；首次安装需允许「未知来源」
@@ -120,7 +126,11 @@ In one line: **AI fills the gaps, the author keeps the wheel; context stays visi
 
 **Writing and research**
 - Three-column desk: chapters / editor / side rail (materials, AI, versions); three columns on desktop, drawer on phones, adaptive on tablets
-- Material desk (`Alt+Q`): a full-page flip panel the same size as the writing page — write on one side, browse sources on the other
+- Material desk (`Alt+Q`): a split panel the same size as the writing page — write on one side, browse sources on the other; the **Read** tab shows only the book, tap to summon the chapter bar, and **every book remembers where you stopped**
+- One-click formatting: two-space first-line indent, normalized blank lines, trimmed whitespace, heading lines such as "Chapter X" kept unindented; selection-only mode, version saved before applying
+- Rename entry points: `✎` next to the project switcher edits title / genre / logline / targets; `✎` on each chapter row renames it; the library TOC and bookshelf rename chapters, titles, authors and covers
+- Book info editing and a background full-text index with exact hit counts; global find & replace across the manuscript (renames, terminology) with undo
+- Reader lazy rendering and paged mode: thousand-paragraph chapters scroll smoothly, page position is remembered per chapter
 - Library and immersive reader: import TXT with automatic GBK / GB18030 / UTF-8 / UTF-16 detection, chapter splitting for novel-sized files
 - Full-text search over sources: highlighted hits, jump to the position in the book, send a paragraph straight into the manuscript
 - World book, character cards, foreshadowing ledger, layered outline and timeline, all stored structurally
@@ -135,23 +145,31 @@ In one line: **AI fills the gaps, the author keeps the wheel; context stays visi
 
 **Interface and language**
 - One-tap Chinese / English switch (globe button in the toolbar, plus a language row in Settings). UI copy, dates and units switch; **manuscript text, book titles and chapter names are never translated**
-- Dark theme with a fantasy splash animation; no washed-out low-contrast surfaces
+- Seven interface themes: Night, Ink Blue and Night Forest keep the ambient backdrop; Rice Paper, Eye Green, Eye Yellow and Moon White are day-time eye-friendly tones, one tap in the toolbar, remembered
+- Built-in writing guide that walks through every feature using the first ten chapters of *Longshe Yanyi*
+- Fantasy splash animation; no washed-out low-contrast surfaces
 
-### What's new in 1.28.0
+### What's new in 1.30.0
 
-- Merge batched imports of the same book into one entry (duplicate chapters skipped)
-- Stronger chapter detection (【000】, prologue, extras, epilogue, custom regex) and automatic splitting of oversized chapters
-- Faster bookshelf search (cached lowercase text), 304 static caching, request size limits, database recovery from backups
+- Rename entry points for projects, chapters and library chapters
+- One-click manuscript formatting with preview
+- Read tab in the material desk with per-book reading position memory
+- Seven day / night interface themes
+- Writing guide in the toolbox
+
+### What's new in 1.29.0
+
+- Book info editing (title, author, cover), reader lazy rendering and paged mode, background full-text index, global find & replace
 
 ### Quick start
 
-**Windows installer (recommended)** — `墨织 InkWeave Setup 1.28.0.exe`
+**Windows installer (recommended)** — `墨织 InkWeave Setup 1.30.0.exe`
 
 - Single-file per-user installer into `%LOCALAPPDATA%\Programs\InkWeave`; no admin rights, no Python required
 - Creates desktop / Start-menu shortcuts; uninstall from Settings → Apps or `uninstall.exe`; your data lives in `%APPDATA%\InkWeave` and survives uninstall
 - Not code-signed, so SmartScreen may warn about an unknown publisher → *More info → Run anyway*
 
-**Android phone / tablet** — `墨织 InkWeave 1.28.0 Android.apk` (19.3 MB, arm64-v8a + x86_64, Android 7.0+)
+**Android phone / tablet** — `墨织 InkWeave 1.30.0 Android.apk` (19.3 MB, arm64-v8a + x86_64, Android 7.0+)
 
 - Fully offline, binds `127.0.0.1` only, requests no storage permission
 - Signed with a fixed certificate, so upgrades install over the previous version; allow "unknown sources" the first time

@@ -63,7 +63,7 @@ DATA_DIR = _data_dir()
 DB_PATH = os.path.join(DATA_DIR, "db.json")
 BOOK_DIR = os.path.join(DATA_DIR, "books")
 
-APP_VERSION = "1.29.0"
+APP_VERSION = "1.30.0"
 COLLECTIONS = ("chapters", "characters", "lore", "outline", "foreshadows", "versions", "volumes", "materials", "prompts", "skills", "timeline", "citations", "inbox")
 VERSION_LIMIT = 20
 BRANCH_LIMIT = 30
@@ -420,7 +420,7 @@ def book_chapters(book_id):
     """按章节标题切分并记录每章在全文中的起点，供搜索定位。"""
     cached = read_book_text(book_id)
     if cached.get("chapters") is not None:
-        return cached["chapters"]
+        return apply_chapter_title_overrides(book_id, cached["chapters"])
     text = cached["text"]
     chapters = []
     cursor = 0
@@ -441,6 +441,24 @@ def book_chapters(book_id):
         })
         cursor = start + len(body)
     cached["chapters"] = chapters
+    apply_chapter_title_overrides(book_id, chapters)
+    return chapters
+
+
+def apply_chapter_title_overrides(book_id, chapters):
+    """书库里手动改过的章节名优先于按正文切分出的标题。"""
+    try:
+        meta = book_meta(book_id) or {}
+    except Exception:
+        return chapters
+    overrides = meta.get("chapterTitles") if isinstance(meta.get("chapterTitles"), dict) else None
+    if not overrides:
+        return chapters
+    for ch in chapters:
+        custom = overrides.get(str(ch.get("index")))
+        if custom:
+            ch["title"] = str(custom)[:120]
+            ch["customTitle"] = True
     return chapters
 
 
@@ -4673,6 +4691,9 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/skills/([\w-]+)$", path)
             if m:
                 return self.patch_skill(m.group(1), body)
+            m = re.match(r"^/api/books/([\w-]+)/chapters/(\d+)$", path)
+            if m:
+                return self.book_chapter_rename(m.group(1), int(m.group(2)), body)
             m = re.match(r"^/api/books/([\w-]+)$", path)
             if m:
                 return self.book_update(m.group(1), body)
@@ -6550,6 +6571,31 @@ class Handler(BaseHTTPRequestHandler):
             "ok": True, "book": meta,
             "message": "已重新识别《%s》：%d 章" % (meta.get("title"), len(pairs)),
         })
+
+    def book_chapter_rename(self, book_id, index, body):
+        """改书库里某一章的章节名：只记录覆盖项，不改动原书正文。"""
+        with DB_LOCK:
+            meta = book_meta(book_id)
+            if not meta:
+                return self.send_error_json("书籍不存在", 404)
+            total = max(1, int(meta.get("chapters") or 1))
+            if index < 0 or index >= total:
+                return self.send_error_json("章节不存在", 404)
+            title = str(body.get("title", "")).strip()
+            if not title:
+                return self.send_error_json("章节名不能为空")
+            overrides = meta.get("chapterTitles")
+            if not isinstance(overrides, dict):
+                overrides = {}
+            overrides[str(index)] = title[:120]
+            meta["chapterTitles"] = overrides
+            meta["updatedAt"] = now_iso()
+            save_db()
+        try:
+            reindex_book(book_id)
+        except Exception:
+            pass
+        self.send_json({"ok": True, "index": index, "title": title[:120], "message": "已改章节名"})
 
     def book_update(self, book_id, body):
         """书籍信息编辑：书名、作者、封面底色、自定义封面图。"""

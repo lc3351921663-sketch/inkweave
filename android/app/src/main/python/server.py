@@ -63,7 +63,7 @@ DATA_DIR = _data_dir()
 DB_PATH = os.path.join(DATA_DIR, "db.json")
 BOOK_DIR = os.path.join(DATA_DIR, "books")
 
-APP_VERSION = "1.29.0"
+APP_VERSION = "1.30.0"
 COLLECTIONS = ("chapters", "characters", "lore", "outline", "foreshadows", "versions", "volumes", "materials", "prompts", "skills", "timeline", "citations", "inbox")
 VERSION_LIMIT = 20
 BRANCH_LIMIT = 30

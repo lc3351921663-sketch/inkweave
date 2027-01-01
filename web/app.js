@@ -495,6 +495,7 @@ function renderLeft() {
           ${contractExists(ch) ? '<span>· 合同</span>' : ''}
         </div>
         <div class="ci-actions">
+          <button data-act="rename" title="改章节名">✎</button>
           <button data-act="up" title="上移">↑</button>
           <button data-act="down" title="下移">↓</button>
           <button data-act="del" title="删除">✕</button>
@@ -1720,6 +1721,7 @@ function insertMaterial(item) {
 
 /* ---------------- v1.20 素材台（写作页 / 素材页对开） ---------------- */
 const QR_PLACEHOLDER = {
+  read: '搜书名或章节名…',
   books: '搜书籍正文关键词：人名、招式、场景…',
   library: '搜索素材库：成语、诗词、描写、人名…',
   mine: '搜索我的素材…',
@@ -1743,6 +1745,7 @@ function quickRefOpen(force) {
   state.qrActiveKey = '';
   state.qrDetail = null;
   document.body.classList.toggle('desk-open', next);
+  if (!next) document.body.classList.remove('qr-reading', 'qr-show-list');
   els.quickRef?.classList.toggle('hidden', !next);
   if (next) {
     if (state.focus) toggleFocus(false);
@@ -2011,6 +2014,7 @@ async function renderQuickRef() {
   });
   els.qrSearch.placeholder = QR_PLACEHOLDER[state.qrTab] || '搜索…';
   const tab = state.qrTab;
+  if (tab === 'read' && typeof window.renderQrRead === 'function') return window.renderQrRead();
   const q = state.qrQuery.trim();
   let items = [];
   let countText = '';
@@ -4953,6 +4957,7 @@ function bindStatic() {
     if (btn) {
       e.stopPropagation();
       const act = btn.dataset.act;
+      if (act === 'rename') return window.renameChapterInline ? window.renameChapterInline(id) : null;
       if (act === 'up') return moveChapter(id, -1);
       if (act === 'down') return moveChapter(id, 1);
       if (act === 'del') return removeChapter(id);
@@ -5304,7 +5309,9 @@ function bindStatic() {
     if (els.qrSearch) els.qrSearch.value = '';
     state.qrActiveKey = '';
     state.qrDetail = null;
-    if (state.qrTab !== 'books') state.qrBookId = '';
+    if (state.qrTab !== 'books' && state.qrTab !== 'read') state.qrBookId = '';
+    document.body.classList.toggle('qr-reading', state.qrTab === 'read');
+    if (state.qrTab !== 'read') document.body.classList.remove('qr-show-list');
     renderQrPlaceholder();
     renderQuickRef();
   });
